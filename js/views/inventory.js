@@ -11,7 +11,7 @@
 
   const { CATEGORY_LABELS } = App.items;
   const { getActiveProfile, subscribe } = App.state;
-  const { getItemById, getItemUnitPrice, getInventoryValue, resellItem, consumeItem, undoLastPurchase } = App.economy;
+  const { getItemById, getItemResaleValue, getInventoryValue, resellItem, consumeItem, undoLastPurchase } = App.economy;
   const { formatRyo } = App.format;
   const { createStarRating } = App.starRating;
   const { h, clearElement, rerenderKeepingScroll } = App.dom;
@@ -94,7 +94,7 @@
                       h("td", {}, h("a", { href: `#/item/${item.id}` }, item.name)),
                       h("td", {}, createStarRating(item.rarity)),
                       h("td", {}, String(entry.quantity)),
-                      h("td", {}, formatRyo(Math.round(getItemUnitPrice(item) * 0.5) * entry.quantity)),
+                      h("td", {}, formatRyo(getItemResaleValue(item) * entry.quantity)),
                       h("td", {}, [
                         h(
                           "div",

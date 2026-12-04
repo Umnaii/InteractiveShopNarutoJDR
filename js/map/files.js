@@ -1,0 +1,172 @@
+/**
+ * Shape of maps: sanitizing (everything read from storage or from a file
+ * goes through here) and the .json export format, described in STRUCTURE.md.
+ * Pure functions, no state and no DOM.
+ * Plain script: attaches its API to the shared App namespace as App.mapFiles.
+ * Depends on App.rules.
+ */
+
+(function () {
+  "use strict";
+  window.App = window.App || {};
+
+  const R = App.rules;
+
+  const MAP_FORMAT = "shinobi-map";
+  const VERSION = 1;
+
+  const TERRAIN_CHARS = new Set(R.TERRAINS.map((terrain) => terrain.char));
+  const INTERIOR_CHARS = new Set(R.INTERIORS.map((item) => item.char));
+  const BUILDING_CHAR = R.TERRAINS.find((terrain) => terrain.building).char;
+  const SIDES = ["ally", "enemy"];
+
+  // --- Helpers ---
+
+  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const text = (value, fallback = "", max = 60) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : fallback);
+  const int = (value, min, max, fallback) => {
+    if (value === null || value === undefined || value === "") return fallback;
+    const number = Math.round(Number(value));
+    return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+  };
+  const oneOf = (value, options, fallback) => (options.includes(value) ? value : fallback);
+
+  function newId(prefix) {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return `${prefix}-${crypto.randomUUID()}`;
+    return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+
+  // --- Maps ---
+
+  function normalizeGrid(rows, width, height, valid, fallback) {
+    return Array.from({ length: height }, (_, y) => {
+      const row = typeof rows?.[y] === "string" ? rows[y] : "";
+      return Array.from({ length: width }, (_, x) => (valid.has(row[x]) ? row[x] : fallback)).join("");
+    });
+  }
+  const LEVEL_CHARS = new Set(Array.from({ length: R.GRID.maxLevel + 1 }, (_, level) => String(level)));
+
+  /** Also reads the tokens of the former, rules-driven map (vitality, initiative). */
+  function normalizeToken(raw, width, height) {
+    if (!isObject(raw)) return null;
+    const piles = list(raw.piles ?? raw.initiative?.piles).map((pile) => int(pile, 1, 999, 0)).filter(Boolean);
+    return {
+      id: text(raw.id, "", 80) || newId("token"),
+      name: text(raw.name, "Pion"),
+      side: oneOf(raw.side, SIDES, "enemy"),
+      x: int(raw.x, 0, width - 1, 0),
+      y: int(raw.y, 0, height - 1, 0),
+      inside: raw.inside === true,
+      hidden: raw.hidden === true,
+      out: raw.out === true || (typeof raw.vitality === "number" && raw.vitality <= 0),
+      piles: [...new Set(piles)].sort((a, b) => b - a),
+    };
+  }
+
+  const emptyCombat = () => ({ walls: [], tokens: [], turn: 1, round: null });
+
+  function normalizeCombat(raw, width, height) {
+    if (!isObject(raw)) return emptyCombat();
+    const inside = (cell) => isObject(cell) && Number.isInteger(cell.x) && Number.isInteger(cell.y) && cell.x >= 0 && cell.y >= 0 && cell.x < width && cell.y < height;
+    return {
+      walls: list(raw.walls).filter(inside).map((wall) => ({ x: wall.x, y: wall.y, inside: wall.inside === true, resistance: int(wall.resistance, 0, 999, R.WALL.defaultResistance) })),
+      tokens: list(raw.tokens).map((token) => normalizeToken(token, width, height)).filter(Boolean),
+      turn: int(raw.turn, 1, 9999, 1),
+      round: int(raw.round ?? raw.phase, 1, 999, null),
+    };
+  }
+
+  /** @returns {object} A complete map (idempotent). */
+  function normalizeMap(raw) {
+    const source = isObject(raw) ? raw : {};
+    const { minSize, maxSize, defaultSize } = R.GRID;
+    const width = int(source.width, minSize, maxSize, defaultSize);
+    const height = int(source.height, minSize, maxSize, defaultSize);
+    const terrain = normalizeGrid(source.terrain, width, height, TERRAIN_CHARS, ".");
+    const combat = normalizeCombat(source.combat, width, height);
+    // "Inside" only means something on a building.
+    for (const thing of [...combat.walls, ...combat.tokens]) thing.inside = thing.inside && terrain[thing.y][thing.x] === BUILDING_CHAR;
+    return {
+      id: text(source.id, "", 80) || newId("map"),
+      name: text(source.name, "Carte sans nom"),
+      width,
+      height,
+      terrain,
+      levels: normalizeGrid(source.levels, width, height, LEVEL_CHARS, "0"),
+      interior: normalizeGrid(source.interior, width, height, INTERIOR_CHARS, "."),
+      // The cells inside the buildings that the players have discovered ("1").
+      explored: normalizeGrid(source.explored, width, height, new Set([".", "1"]), "."),
+      combat,
+    };
+  }
+
+  // --- Export / import ---
+
+  const clone = (value) => JSON.parse(JSON.stringify(value));
+
+  /** @param {object} map @param {"blank"|"combat"} type */
+  function exportMap(map, type, now = new Date()) {
+    const data = {
+      format: MAP_FORMAT,
+      version: VERSION,
+      type,
+      exportedAt: now.toISOString(),
+      map: { name: map.name, width: map.width, height: map.height, terrain: [...map.terrain], levels: [...map.levels], interior: [...map.interior] },
+    };
+    // A blank map is exported with nothing discovered yet.
+    if (type === "combat") {
+      data.map.explored = [...map.explored];
+      data.combat = clone(map.combat);
+    }
+    return data;
+  }
+
+  /** "pont-de-la-riviere_2026-12-03_combat.json" */
+  function fileName(name, type, now = new Date()) {
+    const slug = name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "carte";
+    const two = (value) => String(value).padStart(2, "0");
+    const date = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+    return `${slug}_${date}${type ? `_${type === "blank" ? "vierge" : type}` : ""}.json`;
+  }
+
+  function parseJson(content) {
+    try {
+      return JSON.parse(content);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  const fail = (error) => ({ ok: false, error });
+
+  /** Never throws. The returned map has a fresh id. @returns {{ok: true, map: object, type: string}|{ok: false, error: string}} */
+  function parseMap(content) {
+    const data = parseJson(content);
+    if (!isObject(data)) return fail("Ce fichier n'est pas un fichier JSON lisible.");
+    if (data.format !== MAP_FORMAT) return fail("Ce fichier n'est pas une carte exportée.");
+    if (data.version !== VERSION) return fail("Version de fichier non prise en charge.");
+    if (data.type !== "blank" && data.type !== "combat") return fail("Fichier invalide : type d'export inconnu.");
+    const source = data.map;
+    const { minSize, maxSize } = R.GRID;
+    const sizeOk = (value) => Number.isInteger(value) && value >= minSize && value <= maxSize;
+    if (!isObject(source) || !sizeOk(source.width) || !sizeOk(source.height)) return fail("Fichier invalide : taille de carte absente ou incorrecte.");
+    const rowsOk = (rows, valid) => Array.isArray(rows) && rows.length === source.height && rows.every((row) => typeof row === "string" && row.length === source.width && [...row].every((char) => valid.has(char)));
+    if (!rowsOk(source.terrain, TERRAIN_CHARS)) return fail("Fichier invalide : terrain incorrect.");
+    if (!rowsOk(source.levels, LEVEL_CHARS)) return fail("Fichier invalide : niveaux de hauteur incorrects.");
+    // Absent from the files made before buildings had an inside.
+    if (source.interior !== undefined && !rowsOk(source.interior, INTERIOR_CHARS)) return fail("Fichier invalide : intérieurs incorrects.");
+
+    if (data.type === "combat") {
+      const combat = data.combat;
+      if (!isObject(combat) || !Array.isArray(combat.tokens) || !Array.isArray(combat.walls)) return fail("Fichier invalide : état du combat absent.");
+      const inside = (cell) => isObject(cell) && Number.isInteger(cell.x) && Number.isInteger(cell.y) && cell.x >= 0 && cell.y >= 0 && cell.x < source.width && cell.y < source.height;
+      if (!combat.walls.every(inside)) return fail("Fichier invalide : un mur est hors de la carte.");
+      if (!combat.tokens.every(inside)) return fail("Fichier invalide : un pion est hors de la carte.");
+    }
+    const map = normalizeMap({ ...source, id: "", combat: data.type === "combat" ? data.combat : undefined });
+    return { ok: true, map, type: data.type };
+  }
+
+  App.mapFiles = { newId, normalizeMap, exportMap, fileName, parseMap };
+})();

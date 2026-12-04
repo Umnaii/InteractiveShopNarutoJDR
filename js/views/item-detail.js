@@ -9,8 +9,8 @@
   "use strict";
   window.App = window.App || {};
 
-  const { getItemById, getItemUnitPrice, getItemTotalPrice, purchaseItem } = App.economy;
-  const { getActiveProfile, getSettings, addToCart, subscribe } = App.state;
+  const { getItemById, getItemTotalPrice, purchaseItem } = App.economy;
+  const { getActiveProfile, addToCart, subscribe } = App.state;
   const { createStarRating } = App.starRating;
   const { playPoof } = App.poof;
   const { categoryLabel, typeLabel, formatRyo } = App.format;
@@ -35,22 +35,8 @@
       );
     }
 
-    function renderGmOnlyLocked() {
-      clearElement(container);
-      container.append(
-        h("div", { class: "view-header" }, [h("a", { class: "btn btn--ghost btn--sm", href: "#/shop" }, "← Retour à la boutique")]),
-        h("div", { class: "empty-state" }, [
-          h("h2", {}, "Objet réservé au conteur"),
-          h("p", {}, "Activez le « mode Conteur » depuis la boutique pour consulter le détail de cet objet."),
-        ]),
-      );
-    }
-
     function render() {
       if (!item) return renderMissing();
-
-      const settings = getSettings();
-      if (item.gmOnly && !settings.gmMode) return renderGmOnlyLocked();
 
       clearElement(container);
       const activeProfile = getActiveProfile();
@@ -63,29 +49,13 @@
       });
 
       const totalLabel = h("span", { class: "text-muted" });
-      const savingsLabel = h("p", { class: "text-success" });
 
       function updateTotal() {
         const qty = Math.max(1, Math.floor(Number(quantityInput.value) || 1));
-        const total = getItemTotalPrice(item, qty);
-        const fullPrice = getItemUnitPrice(item) * qty;
-        totalLabel.textContent = formatRyo(total);
-        savingsLabel.textContent = total < fullPrice ? `Tarif de volée appliqué : économie de ${formatRyo(fullPrice - total)}.` : "";
+        totalLabel.textContent = formatRyo(getItemTotalPrice(item, qty));
       }
       quantityInput.addEventListener("input", updateTotal);
       updateTotal();
-
-      const bulkButton = item.bulk
-        ? h(
-            "button",
-            { class: "btn btn--ghost btn--sm", type: "button" },
-            `Lot de ${item.bulk.quantity} (${formatRyo(item.bulk.price)})`,
-          )
-        : null;
-      bulkButton?.addEventListener("click", () => {
-        quantityInput.value = item.bulk.quantity;
-        updateTotal();
-      });
 
       const buyButton = h(
         "button",
@@ -127,15 +97,11 @@
       );
 
       const purchaseControls = item.purchasable
-        ? h("div", { class: "stack" }, [
-            h("div", { class: "row" }, [
-              h("div", { class: "field" }, [h("label", { for: "item-detail-quantity" }, "Quantité"), quantityInput]),
-              h("div", { class: "field" }, [h("label", {}, "Total"), totalLabel]),
-              bulkButton,
-              addToCartButton,
-              buyButton,
-            ].filter(Boolean)),
-            savingsLabel,
+        ? h("div", { class: "row" }, [
+            h("div", { class: "field" }, [h("label", { for: "item-detail-quantity" }, "Quantité"), quantityInput]),
+            h("div", { class: "field" }, [h("label", {}, "Total"), totalLabel]),
+            addToCartButton,
+            buyButton,
           ])
         : h("p", { class: "text-muted" }, "Cet objet est hors-commerce : il ne peut pas être acheté en boutique.");
 
@@ -146,7 +112,6 @@
           h("div", { class: "row" }, [
             h("span", { class: "badge" }, `${item.category} · ${categoryLabel(item.category)}`),
             h("span", { class: `badge badge--type-${item.type}` }, typeLabel(item.type)),
-            item.gmOnly ? h("span", { class: "badge badge--gm" }, "Conteur") : null,
             !item.purchasable ? h("span", { class: "badge badge--muted" }, "Hors-commerce") : null,
           ].filter(Boolean)),
           h("hr", { class: "divider" }),

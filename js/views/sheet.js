@@ -26,7 +26,7 @@
   const { getActiveProfile, getProfiles, subscribe, isPersistent } = App.state;
   const { renameProfile, setProfileRank, duplicateProfile, setActiveProfile } = App.profiles;
   const { getItemById } = App.economy;
-  const { getRankOptions, formatRyo, formatDateTime, initialOf } = App.format;
+  const { getRankOptions, formatRyo, formatDateTime, initialOf, signed, plural } = App.format;
   const { h, clearElement, rerenderKeepingFocus } = App.dom;
   const { openModal, closeModal } = App.modal;
   const { createElementWheel } = App.elementWheel;
@@ -47,16 +47,6 @@
 
   /** Open tab, remembered for the whole session (also across navigations). */
   let currentTab = TABS[0].key;
-
-  // --- Small formatting helpers ---
-
-  function signed(value) {
-    return value > 0 ? `+${value}` : value < 0 ? `−${Math.abs(value)}` : "0";
-  }
-
-  function plural(count, singular, pluralForm) {
-    return `${count} ${Math.abs(count) > 1 ? pluralForm : singular}`;
-  }
 
   // --- Toast (short feedback for refused actions) ---
 
@@ -266,11 +256,11 @@
       return h("div", { class: `notice notice--${kind}` }, content);
     }
 
-    function panel(key, title, content, extraClass) {
+    function panel(key, title, content) {
       return h(
         "section",
         {
-          class: `sheet-panel sheet-panel--${key}${extraClass ? ` ${extraClass}` : ""}${currentTab === key ? " is-active" : ""}`,
+          class: `sheet-panel sheet-panel--${key}${currentTab === key ? " is-active" : ""}`,
           id: `sheet-panel-${key}`,
           role: "tabpanel",
           "aria-labelledby": `sheet-tab-${key}`,
@@ -292,7 +282,6 @@
     function buildHeader(ctx) {
       const { profile, sheet } = ctx;
       const seal = h("span", { class: "profile-seal profile-seal--lg", "aria-hidden": "true" }, initialOf(profile.name));
-      liveRefs.seal = seal;
 
       const nameInput = textField(
         {
@@ -1216,9 +1205,7 @@
 
       function updateAspectsCount() {
         if (!liveRefs.aspectsCount) return;
-        const filled = container.querySelectorAll(".aspect-input").length
-          ? Array.from(container.querySelectorAll(".aspect-input")).filter((input) => input.value.trim()).length
-          : 0;
+        const filled = Array.from(container.querySelectorAll(".aspect-input")).filter((input) => input.value.trim()).length;
         liveRefs.aspectsCount.textContent = String(filled);
       }
 
@@ -1469,21 +1456,20 @@
 
     function buildProgressionPanel(ctx) {
       const { profile, sheet, isCreation } = ctx;
-      const sign = (value) => (value > 0 ? `+${value}` : String(value));
 
       const groups = [
         {
           title: "Caractéristiques (niveau visé × 2 PX, max 5, une ligne de trait en plus)",
           rows: R.STATS.map((stat) => {
             const purchase = C.statUpgrade(sheet, stat.key);
-            return purchaseRow(`${stat.label} ${sheet.stats[stat.key]} → ${purchase.target}`, purchase, () => S.buyStat(profile.id, stat.key), ctx, `buy-stat-${stat.key}`);
+            return purchaseRow(`${stat.label} ${sheet.stats[stat.key]} → ${purchase.target}`, purchase, () => S.buyStat(profile.id, stat.key), ctx, `prog-stat-${stat.key}`);
           }),
         },
         {
           title: "Arts ninja (niveau visé en PX)",
           rows: R.ARTS.map((art) => {
             const purchase = C.artUpgrade(sheet, art.key);
-            return purchaseRow(`${art.label} ${sheet.arts[art.key]} → ${purchase.target}`, purchase, () => S.buyArt(profile.id, art.key), ctx, `buy-art-${art.key}`);
+            return purchaseRow(`${art.label} ${sheet.arts[art.key]} → ${purchase.target}`, purchase, () => S.buyArt(profile.id, art.key), ctx, `prog-art-${art.key}`);
           }),
         },
         {
@@ -1510,7 +1496,7 @@
           title: `Éléments (1 PA si ≤ 0, sinon le niveau visé ; ${R.MAX_POSITIVE_ELEMENTS} éléments au plus au-dessus de 0)`,
           rows: R.ELEMENTS.map((element) => {
             const purchase = C.elementUpgrade(sheet, element.key);
-            return purchaseRow(`${element.label} ${sign(sheet.elements[element.key])} → ${sign(purchase.target)}`, purchase, () => S.buyElement(profile.id, element.key), ctx, `buy-el-${element.key}`);
+            return purchaseRow(`${element.label} ${signed(sheet.elements[element.key])} → ${signed(purchase.target)}`, purchase, () => S.buyElement(profile.id, element.key), ctx, `buy-el-${element.key}`);
           }),
         },
       ];

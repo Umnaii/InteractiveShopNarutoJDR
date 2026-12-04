@@ -12,10 +12,10 @@
   "use strict";
   window.App = window.App || {};
 
-  const { loadAppState, saveProfiles, saveActiveProfileId, saveSettings, saveMissionLog, saveEnemies, saveEnemyGroups, resetAllData, getDefaultAppState, isStorageWritable } =
+  const { loadAppState, saveProfiles, saveActiveProfileId, saveSettings, saveMissionLog, saveEnemies, saveEnemyGroups, getDefaultAppState, isStorageWritable, saveMaps, saveMapPrefs, saveShownMap, onExternalChange } =
     App.storage;
 
-  /** @type {{profiles: Array, activeProfileId: string|null, settings: {gmMode: boolean, showHorsCommerce: boolean}, missionLog: Array, enemies: Array, enemyGroups: Array}} */
+  /** @type {{profiles: Array, activeProfileId: string|null, settings: {showHorsCommerce: boolean}, missionLog: Array, enemies: Array, enemyGroups: Array}} */
   let state = getDefaultAppState();
 
   /**
@@ -39,7 +39,35 @@
    */
   function initState() {
     state = loadAppState();
+    if (!watching) {
+      watching = true;
+      onExternalChange(reloadFromStorage);
+    }
     notify();
+  }
+
+  let watching = false;
+  let reloadTimer = null;
+  /** @type {Set<(before: object, after: object) => void>} */
+  const reloadListeners = new Set();
+
+  /**
+   * Another tab saved: read everything again, so that every open tab stays up to date
+   * without reloading (and never saves over newer data). Several keys arrive in a row.
+   */
+  function reloadFromStorage() {
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => {
+      const before = state;
+      state = loadAppState();
+      for (const listener of reloadListeners) listener(before, state);
+      notify();
+    }, 30);
+  }
+
+  /** Be told what another tab changed, before the views redraw. */
+  function onReload(listener) {
+    reloadListeners.add(listener);
   }
 
   /**
@@ -50,11 +78,6 @@
   function subscribe(listener) {
     listeners.add(listener);
     return () => listeners.delete(listener);
-  }
-
-  /** @returns {object} The full current state (read-only by convention). */
-  function getState() {
-    return state;
   }
 
   /** @returns {Array} All profiles. */
@@ -72,7 +95,7 @@
     return state.profiles.find((profile) => profile.id === state.activeProfileId) ?? null;
   }
 
-  /** @returns {{gmMode: boolean, showHorsCommerce: boolean}} Current UI settings. */
+  /** @returns {{showHorsCommerce: boolean}} Current UI settings. */
   function getSettings() {
     return state.settings;
   }
@@ -116,7 +139,7 @@
 
   /**
    * Merge and persist UI settings, then notify subscribers.
-   * @param {Partial<{gmMode: boolean, showHorsCommerce: boolean}>} partialSettings
+   * @param {Partial<{showHorsCommerce: boolean}>} partialSettings
    * @returns {void}
    */
   function setSettings(partialSettings) {
@@ -161,14 +184,44 @@
     notify();
   }
 
+  /** @returns {Array} The battle maps (raw; read them through App.maps). */
+  function getMaps() {
+    return state.maps;
+  }
+
+  /** @returns {{activeMapId: string|null}} */
+  function getMapPrefs() {
+    return state.mapPrefs;
+  }
+
   /**
-   * Wipe all persisted data and reset in-memory state to a clean slate.
-   * @returns {void}
+   * Replace the maps (and optionally the map preferences) with one notification.
+   * @param {Array} maps
+   * @param {{activeMapId?: string|null}} [prefs]
    */
-  function resetState() {
-    resetAllData();
-    state = getDefaultAppState();
-    cart = [];
+  function setMaps(maps, prefs) {
+    state = { ...state, maps, mapPrefs: { ...state.mapPrefs, ...prefs } };
+    saveMaps(maps);
+    if (prefs) saveMapPrefs(state.mapPrefs);
+    notify();
+  }
+
+  /** @returns {object|null} The map the players see (raw; read it through App.maps). */
+  function getShownMap() {
+    return state.shownMap;
+  }
+
+  /** Replace what the players see. */
+  function setShownMap(shownMap) {
+    state = { ...state, shownMap };
+    saveShownMap(shownMap);
+    notify();
+  }
+
+  /** Merge and persist the map preferences. */
+  function setMapPrefs(prefs) {
+    state = { ...state, mapPrefs: { ...state.mapPrefs, ...prefs } };
+    saveMapPrefs(state.mapPrefs);
     notify();
   }
 
@@ -235,7 +288,7 @@
   App.state = {
     initState,
     subscribe,
-    getState,
+    onReload,
     getProfiles,
     getActiveProfileId,
     getActiveProfile,
@@ -249,7 +302,12 @@
     setMissionLog,
     setEnemies,
     setEnemyData,
-    resetState,
+    getMaps,
+    getMapPrefs,
+    getShownMap,
+    setShownMap,
+    setMaps,
+    setMapPrefs,
     isPersistent,
     getCart,
     addToCart,

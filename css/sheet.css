@@ -1790,6 +1790,11 @@ button.budget-chip:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.roll-history__auto {
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+}
+
 /* --- Elements panel: one column on phones, wheel | settings side by side when there's room --- */
 .elements-layout {
   display: flex;
@@ -2254,6 +2259,8 @@ body.is-print-preview {
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
   color: #1d2f5c;
   cursor: zoom-in;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
 /* Tap / click the page to see it at a readable size (the stage then scrolls both ways). */
@@ -2261,11 +2268,6 @@ body.is-print-preview {
   width: 1600px;
   max-width: none;
   cursor: zoom-out;
-}
-
-.print-sheet {
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
 }
 
 .print-sheet__paper,

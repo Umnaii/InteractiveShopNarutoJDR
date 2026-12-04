@@ -41,7 +41,6 @@
     let filters = { ...DEFAULT_FILTERS };
 
     function matchesFilters(item, settings) {
-      if (item.gmOnly && !settings.gmMode) return false;
       if (!item.purchasable && !settings.showHorsCommerce) return false;
       if (filters.category && item.category !== filters.category) return false;
       if (filters.rarities.length && !filters.rarities.includes(item.rarity)) return false;
@@ -121,14 +120,6 @@
           onChange: (event) => setSettings({ showHorsCommerce: event.target.checked }),
         }),
         "Afficher les objets hors-commerce",
-      ]),
-      h("label", { class: "toggle" }, [
-        h("input", {
-          type: "checkbox",
-          checked: settings.gmMode,
-          onChange: (event) => setSettings({ gmMode: event.target.checked }),
-        }),
-        "Mode Conteur",
       ]),
     ]);
     filterBar.append(toggles);

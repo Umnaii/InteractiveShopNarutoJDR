@@ -13,6 +13,8 @@ README.md                    What it is, how to run it, how data persists, how t
 fonts/                       Bundled title fonts (Dela Gothic One, M PLUS Rounded 1c) + their OFL license texts
 img/
   fiche-ninja.jpg            References/ShinobiFichePerso.pdf rendered at 300 dpi (3508 × 2480): background of the printed sheet
+  round-combat.png           Copy of References/RoundCombat.png (1100 × 800): the initiative scroll of the battle map
+  map/*.svg                  Scenery of the battle map, drawn for the project (css/map.css): ground tiles of 4 x 4 cells (grass, road, sand, water, mud, roof, wall, gap) and tree/rock sprites
 
 css/
   fonts.css                   @font-face declarations for the bundled fonts in fonts/ (loaded first)
@@ -21,19 +23,26 @@ css/
   layout.css                  App shell: header, nav, responsive containers/grids
   components.css               Buttons, cards, badges, star ratings, tables, forms, modal, toggles
   sheet.css                    Character sheet + dice launcher: parchment panels, brush titles, tabs; sidebar + wider panels at ≥ 1100 px
+  map.css                      Battle map: grid, tokens, side panel, initiative scroll, one-line header on "/map"
 
 data/
+  rules.js                   App.rules: every numeric rule of dice, terrain, distances, zones, initiative,
+                             and what the sheet shares with the map (die results, chakra costs, mastery, equipment caps)
   items.js                    App.items: the full catalogue array, from the "Système d'argent — JDR Naruto" rules, + category labels.
                               Bonus items carry a structured `bonus` {stat, dice, successes, legendary} read by the sheet's dice launcher
   rarities.js                 App.rarities: the 5-tier rarity legend, + closing note
-  missions.js                 App.missions: mission ranks (D..S, plus a "Libre" free-form rank), village cut / party size / leader multiplier constants
+  missions.js                 App.missions: mission ranks (D..S, plus a "Libre" free-form rank)
   ninja-rules.js              App.ninjaRules: character sheet rules from the rulebook (References/ShinobiNarutoJdr.pdf): stats, arts,
                               grade budgets, elements + wheel positions, natures, technique ranks/mastery, aspects, quality table, PX/PA costs
 
-References/                   Spec ("Cahier des charges — Fiche de ninja interactive.md"), paper sheet and rulebook PDFs (not loaded by the app)
+tests/
+  map.html, map.js           Battle map tests: open map.html in a browser
+
+References/                   Spec ("Cahier des charges — Fiche de ninja interactive.md"), paper sheet and rulebook PDFs, and the old shop
+                              catalogue (boutique_shinobi_catalogue.md, archive: no longer matches data/items.js). Not loaded by the app
 
 js/
-  main.js                     Entry point: boots state, builds header/nav (order: Fiche, Inventaire, Boutique, Panier, Missions, Ennemis, Profils),
+  main.js                     Entry point: boots state, builds header/nav (order: Fiche, Inventaire, Boutique, Panier, Missions, Ennemis, Carte, Profils),
                               mounts the profile switcher, registers routes, sets "/sheet" as the home page, starts the router
   router.js                   Tiny hash router: registerRoute(pattern, handler), navigate(path), initRouter() -> App.router
   state.js                    In-memory app state singleton + subscribe/notify -> App.state. The ONLY module allowed to call App.storage. Also owns the session-only cart (not persisted)
@@ -47,7 +56,15 @@ js/
   enemies.js                  The GM's enemies (PNJ, p. 108-109): create/rename/duplicate/remove, dice/auto/énergie vitale, normalizeEnemy(),
                               rollPool() (any number of D10 + automatic successes), help bonus, status; named groups (create/rename/delete,
                               file an enemy) and a group's .json export/import -> App.enemies. Mutates state through App.state
-  format.js                   Pure formatting helpers: Ryo strings, star glyphs, French labels, dates, CSV field escaping, profile initials (seals) -> App.format
+  map/                        Battle map logic. Pure functions on plain objects: no state, no DOM
+    grid.js                     Cells, distance, bands, line of sight -> App.grid
+    sight.js                    Cover, height, pincer, the "Mesurer" summary -> App.sight
+    templates.js                Zone templates, tokens touched, walls -> App.templates
+    history.js                  Undo stacks, in memory only -> App.history
+    files.js                    Saved shape of a map and its export format -> App.mapFiles
+  maps.js                     Maps: create, rename, duplicate, remove, draw (pencil), resize, import/export -> App.maps
+  combat.js                   Changes on the open map (tokens, walls, round scroll, undo) -> App.combat
+  format.js                   Pure formatting helpers: Ryo strings, star glyphs, French labels, signed bonuses, plurals, dates, profile initials (seals) -> App.format
   dom.js                      Tiny `h(tag, attrs, children)` element builder + clearElement() + rerenderKeepingScroll() (views wrap their state-change re-render in it so buying/consuming doesn't jump to the top)
                               + rerenderKeepingFocus() (same, and puts focus/caret back on the control with the same `data-focus-key`) -> App.dom, shared by components/views
   components/
@@ -61,19 +78,30 @@ js/
     element-wheel.js             The paper sheet's element wheel as inline SVG (display only; lit/unlocked natures) -> App.elementWheel
     dice-launcher.js             d10 launcher modal (pool, spontaneous success, trait rerolls, aspects, quality, history) + "Lancer la technique" step -> App.diceLauncher
     sheet-print.js               Print preview: the paper sheet (img/fiche-ninja.jpg) with the profile's values placed in its blanks; prints one A4 landscape page -> App.sheetPrint
+    map/                         Battle map panels
+      widgets.js                   Buttons, selects, steppers, token initials -> App.mapWidgets
+      board.js                     The grid and its tokens -> App.mapBoard
+      map-manager.js               Toolbar: maps, export/import, zoom, undo, players' screen -> App.mapManager
+      terrain-panel.js             "Crayon" tab: what the pencil draws, map size -> App.mapTerrainPanel
+      token-panel.js               Add tokens (one by one or from an enemy group file), change the selected one -> App.mapTokenPanel
+      measure-panel.js             Measure between two tokens -> App.mapMeasurePanel
+      zone-panel.js                Templates and walls -> App.mapZonePanel
+      initiative-panel.js          Round scroll (right column and players' screen), rounds placed by hand -> App.mapInitiativePanel
   views/
+    map.js                       Route "/map" — screen-only state (selection, open panel, drafts), highlights, grid clicks -> App.mapView
+    players.js                   Route "/players" — the players' screen: move their pawns, place their initiative -> App.playersView
     shop.js                      Route "/shop" — browse + filter + sort the catalogue, quick-buy or add to cart, rarity legend at the bottom -> App.shopView
     item-detail.js               Route "/item/:id" — full item info, buy or add to cart with quantity -> App.itemDetailView
     cart.js                      Route "/cart" — review/adjust the cart, check out for the active profile -> App.cartView
     rarities.js                  buildRarityLegend(): the rarity legend section, appended at the bottom of the shop. The old route
                                  "/rarities" still exists and opens the shop scrolled to it -> App.raritiesView (loaded before shop.js)
     inventory.js                 Route "/inventory" — active profile's owned items, consume/resell/undo purchase -> App.inventoryView
-    missions.js                  Route "/missions" — mission payout calculator, manual adjustment form, GM-only mission journal (CSV export) -> App.missionsView
+    missions.js                  Route "/missions" — mission payout calculator, manual adjustment form, GM-only mission journal -> App.missionsView
     enemies.js                   Route "/enemies" — GM page: free roll, new enemy form (second couteau with a "Valeur d'un PNJ" suggestion, or a group
                                  of figurants), one card per enemy (D10, auto, énergie vitale, roll, duplicate, remove, "Ranger dans"),
                                  groups as collapsible blocks (closed by default: filed enemies only show once opened) with
                                  rename / export / delete, "Importer un groupe", then the unfiled enemies -> App.enemiesView
-    profiles.js                  Route "/profiles" — profile CRUD UI + transaction history preview/full history/CSV export, "Fiche" button per card -> App.profilesView
+    profiles.js                  Route "/profiles" — profile CRUD UI + transaction history preview/full history, "Fiche" button per card -> App.profilesView
     sheet.js                     Route "/sheet" — the active profile's character sheet: 6 panels behind tabs (Ninja, Techniques, Éléments, Aspects,
                                  Sac, Progression) + a summary (gauges, actions, initiative dialog, purse, PX/PA, dice): sticky sidebar at ≥ 1100 px,
                                  compact block above the tabs on phones (plus a floating dice button) -> App.sheetView
@@ -120,7 +148,8 @@ already run — i.e. its `<script>` tag must appear earlier in `index.html`. The
 chain, in the order the scripts are loaded:
 
 ```
-data/items.js, data/rarities.js, data/missions.js, data/ninja-rules.js   (no dependencies)
+data/items.js, data/rarities.js, data/missions.js, data/rules.js          (no dependencies)
+data/ninja-rules.js                                                       (needs App.rules)
   -> js/dom.js                                        (no dependencies)
   -> js/format.js                                      (needs App.items)
   -> js/storage.js                                     (no dependencies)
@@ -130,6 +159,8 @@ data/items.js, data/rarities.js, data/missions.js, data/ninja-rules.js   (no dep
   -> js/economy.js                                        (needs App.items, App.missions, App.state, App.profiles)
   -> js/sheet.js                                          (needs App.ninjaRules, App.sheetCalc, App.state, App.profiles)
   -> js/enemies.js                                        (needs App.ninjaRules, App.sheetCalc, App.state)
+  -> js/map/*.js (grid first)                             (needs App.rules)
+  -> js/maps.js, js/combat.js            (need App.state and js/map/*)
   -> js/components/star-rating.js                          (needs App.dom, App.format)
   -> js/components/item-card.js                             (needs App.dom, App.starRating, App.format)
   -> js/components/modal.js                                 (needs App.dom)
@@ -137,9 +168,10 @@ data/items.js, data/rarities.js, data/missions.js, data/ninja-rules.js   (no dep
   -> js/components/profile-switcher.js                      (needs App.dom, App.state, App.profiles, App.format, App.poof)
   -> js/components/filters.js                               (needs App.dom, App.items, App.format)
   -> js/components/profile-transfer.js                      (needs App.dom, App.modal, App.profiles, App.format)
-  -> js/components/element-wheel.js                         (needs App.ninjaRules, App.sheetCalc)
+  -> js/components/element-wheel.js                         (needs App.ninjaRules, App.sheetCalc, App.format)
   -> js/components/dice-launcher.js                         (needs App.ninjaRules, App.sheetCalc, App.sheet, App.profiles, App.dom, App.modal, App.format)
   -> js/components/sheet-print.js                           (needs App.ninjaRules, App.sheetCalc, App.economy, App.format, App.dom)
+  -> js/components/map/*.js, js/views/map.js                  (need App.dom, App.modal and the modules above)
   -> js/views/*.js                                            (each needs whichever of the above it reads — see its header comment; js/views/cart.js needs App.state, App.economy, App.format, App.dom, App.poof)
   -> js/router.js                                              (no dependencies)
   -> js/main.js                                                 (needs everything; boots the app on DOMContentLoaded)
@@ -197,16 +229,14 @@ localStorage  <-->  App.storage  <-->  App.state  <-->  App.profiles / App.econo
  * @property {string} name          // French display name
  * @property {string} category      // "A".."G", matches App.items.CATEGORY_LABELS keys
  * @property {number} rarity        // integer 1..5 (star count); ranged rarities use the lower bound
- * @property {number|{min:number,max:number}|null} price   // Ryo; null = hors-commerce/non vendu
+ * @property {number} price         // Ryo price of one unit
  * @property {string} priceLabel    // raw French price string, exactly as shown to players
- * @property { {quantity:number,price:number}} [bulk] // optional catalogue bulk-pack discount,
- *   e.g. shuriken: {quantity:5, price:450} instead of 5x100. Applied automatically by
- *   economy.js's getItemTotalPrice() — never multiply price * quantity yourself.
- * @property {"consommable"|"permanent"|"restreint"|"intrigue"} type
+ * @property {"consommable"|"permanent"|"intrigue"} type
  * @property {string} usage         // French conditions of use
  * @property {string} effect        // French mechanical effect text
+ * @property { {stat, dice, successes, legendary}} [bonus]  // roll bonus read by the sheet's dice launcher
+ * @property {string} [variantOf]   // id of the weapon this one is only another look of
  * @property {boolean} purchasable  // false for items that can't be bought (section G, legendary weapons)
- * @property {boolean} gmOnly       // true for items only the GM should see (none in the current catalogue)
  */
 
 // data/rarities.js -> App.rarities.RARITY_TIERS
@@ -221,7 +251,7 @@ localStorage  <-->  App.storage  <-->  App.state  <-->  App.profiles / App.econo
 // data/missions.js -> App.missions.MISSION_RANKS
 /**
  * @typedef {Object} MissionRank
- * @property {string} rank          // "D" | "C" | "B" | "A" | "S"
+ * @property {string} rank          // "D" | "C" | "B" | "A" | "S" | "Libre"
  * @property {number} defaultReward // default total Ryo reward
  * @property {number} min           // typical range minimum
  * @property {number|null} max      // typical range maximum, null = open-ended ("S: 1 000 000+")
@@ -259,7 +289,8 @@ localStorage  <-->  App.storage  <-->  App.state  <-->  App.profiles / App.econo
  * @property { {px, pa: number}} earned         // totals typed by the player
  * @property {Spending[]} spending             // PX/PA ledger, newest first; each entry knows how to undo itself
  * @property { {id, name, stat, dice, successes, legendary}[]} customItems  // equipment added by hand
- * @property {Roll[]} rolls                    // last 10 dice rolls
+ * @property {Roll[]} rolls                    // last 10 dice rolls: {id, timestamp, label, dice, auto, total,
+ *                                             //   autoParts: {label, value}[]} (where the auto successes came from)
  * @property { {total, die, bonus: number|null, piles: number[]}} initiative
  */
 /**
@@ -288,14 +319,9 @@ localStorage  <-->  App.storage  <-->  App.state  <-->  App.profiles / App.econo
  * @property {number} timestamp
  * @property {string} rank              // "D" | "C" | "B" | "A" | "S" | "Libre"
  * @property {number} gross
- * @property {number} villageCut
- * @property {number} net
  * @property {number} partySize
- * @property {boolean} leaderBonus
  * @property {number} shareEach
- * @property {number|null} leaderShare
  * @property {string[]} participantNames // denormalized name snapshot, survives renames/deletes
- * @property {string|null} leaderName
  */
 
 // runtime data, persisted via App.state/App.storage — the GM's enemies (sanitized by
@@ -338,10 +364,13 @@ so a future breaking change can migrate old data instead of silently misreading 
 shinobi-shop:schema-version          -> "1"                (a bare integer string, no JSON)
 shinobi-shop:v1:profiles             -> JSON array of Profile
 shinobi-shop:v1:active-profile-id    -> JSON string|null
-shinobi-shop:v1:settings             -> JSON { gmMode: boolean, showHorsCommerce: boolean }
+shinobi-shop:v1:settings             -> JSON { showHorsCommerce: boolean }
 shinobi-shop:v1:mission-log          -> JSON array of MissionLogEntry (GM-only, newest first)
 shinobi-shop:v1:enemies              -> JSON array of Enemy (GM-only, newest first)
 shinobi-shop:v1:enemy-groups         -> JSON array of EnemyGroup (GM-only, creation order)
+shinobi-shop:v1:maps                 -> JSON array of Map, each with its ongoing combat (section 6c)
+shinobi-shop:v1:map-prefs            -> JSON { activeMapId: string|null }
+shinobi-shop:v1:shown-map            -> JSON Map as the players were last shown it, or null
 ```
 
 **Not persisted here:** the cart (see the `CartLine` typedef in section 4) lives only in
@@ -365,7 +394,7 @@ usable empty state rather than crashing.
 
 A single profile can be downloaded as a standalone `.json` file and re-imported on another
 device/browser, since `localStorage` never leaves the browser it was written in. This lives
-in `js/profiles.js` (data/validation) and `js/views/profiles.js` (the download/upload UI) —
+in `js/profiles.js` (data/validation) and `js/components/profile-transfer.js` (the download/upload UI) —
 it is not a new persistence mechanism, just a portable snapshot of one `Profile` record.
 
 ```
@@ -380,7 +409,7 @@ shape of an exported file:
 ```
 
 - **Export** (`App.profiles.exportProfile(profileId)`): returns the envelope above as a
-  plain object; the view (`downloadProfile()` in `js/views/profiles.js`) turns it into a
+  plain object; `downloadProfile()` (`js/components/profile-transfer.js`) turns it into a
   `Blob` and triggers a browser download via a temporary `<a download>` link. Filename is
   `boutique-shinobi-<slugified-name>.json`.
 - **Import parsing** (`App.profiles.parseProfileExport(jsonText)`): never throws. It accepts
@@ -438,6 +467,51 @@ exporting and importing a sheet are the existing profile operations.
   else. If the PDF is ever redrawn, re-render it at 300 dpi and re-measure the constants at
   the top of the file.
 
+## 6c. Battle map ("Carte")
+
+A free-movement map: nothing is rolled or computed by the rules, except the measure panel.
+
+### Data flow
+
+click / drag -> js/views/map.js or a panel -> App.combat / App.maps -> App.state -> storage
+
+- `js/map/*` only computes (geometry, templates, saved shape); it never changes anything.
+- Every change goes through `App.combat` (or `App.maps`), which first pushes the whole map on
+  the undo stack (`js/map/history.js`, memory only).
+- What is only on screen (selection, open panel) lives in `js/views/map.js`.
+- The players' screen (`js/views/players.js`) never draws the GM's map: it draws `shownMap`,
+  a copy taken when the GM clicks "Montrer aux joueurs" (`App.maps.publish`). Only the round
+  scroll follows live (`followScroll` in `js/maps.js`).
+- Players write too (allies' moves and rounds, walls, difficult ground) through
+  `App.combat.players`: checked against the shown map, then applied to it and to the GM's own
+  map. The other tab reloads (`App.state`), and `js/maps.js` turns what changed into an undo
+  step (`App.state.onReload`), so the GM can take a player's move back. Same browser only.
+- Buildings have two floors on the same cells. A view is "indoors" or not; `App.grid.spot`
+  turns a clicked cell into `{x, y, inside}` and `App.grid.inView` says what a view draws.
+- Fog inside buildings (players only): `map.explored` marks the discovered room cells;
+  `App.grid.litCells` adds the partitions and doors around them, `mayEnter` limits where a
+  player may go. A player's move records the room at once; `publish` records where the allies
+  stand; the GM's eye on a room toggles it (`App.combat.toggleRoom`).
+- Everything read from storage or from a file goes through `App.mapFiles`.
+
+### Saved shape
+
+A map is `{ id, name, width, height, terrain, levels, interior, explored, combat }`
+(`terrain`, `levels`, `interior`: one string per row, characters of `data/rules.js`;
+`explored`: "1" or "."), with
+`combat = { walls: [{x, y, inside, resistance}], tokens, turn, round }` and a token
+`{ id, name, side: "ally"|"enemy", x, y, inside, hidden, out, piles: [rounds] }`. `inside` is
+only true on a building cell. The players only see an enemy's round once `round` has reached
+it.
+Maps saved by the earlier rules-driven version are still read (vitality <= 0 becomes `out`).
+
+Exports use `format: "shinobi-map"`, `version: 1`, `type: "blank"|"combat"`.
+
+### Adding something
+
+- **A terrain**: one entry in `App.rules.TERRAINS`, a `.map-cell--<key>` colour in `css/map.css`.
+- **A change on the map**: a function in `js/combat.js` built on `act()` so it can be undone.
+- **A saved field**: add it to the normalizer in `js/map/files.js`, or it is dropped on reload.
 ## 7. Conventions
 
 - **Module boundaries:** `js/storage.js` ↔ localStorage only. `js/state.js` ↔
@@ -474,19 +548,11 @@ exporting and importing a sheet are the existing profile operations.
    `App.items = { ITEMS, CATEGORY_LABELS };`) following the `Item` typedef at the top of
    the file. Pick a kebab-case `id` that doesn't collide with an existing one.
 2. If it belongs to a new catalogue section, add the letter to `CATEGORY_LABELS` first.
-3. If price or rarity genuinely varies by named tier (like the storage scrolls' Petit/Moyen/Grand),
-   add one item entry per tier rather than encoding a range — see the existing
-   `parchemin-scellement-*` or `tenue-camouflage-*` entries for the pattern. Reserve
-   `price: {min, max}` for cases with no discrete named tiers (e.g. `antidote-specifique`).
-4. Set `purchasable: false` for hors-commerce/non-vendu items, and `gmOnly: true` for
-   restricted-substance (section F) or plot items (section J) — nothing else needs
-   changing; the shop/item-detail views already gate on these two flags.
-5. If the catalogue gives the item a bulk-pack discount (a "X /u · Y la volée de N" style
-   price), add `bulk: { quantity: N, price: Y }`. `economy.js`'s `getItemTotalPrice()`
-   picks this up automatically — it applies the pack price for every full pack in the
-   purchased quantity and unit price for the remainder, so nothing else needs to change
-   for the discount to work in the shop and item detail views.
-6. No other file needs to change — the shop grid, filters, item detail view and inventory
+3. `price` is always a single number. If price or rarity varies by named tier, add one item
+   entry per tier.
+4. Set `purchasable: false` for hors-commerce/non-vendu items. Another look of an existing weapon (same price,
+   rarity and bonus) goes through `withVariants()` instead of being copied by hand.
+5. No other file needs to change — the shop grid, filters, item detail view and inventory
    view all read from `App.items.ITEMS` directly.
 
 ## 9. How to add a new view

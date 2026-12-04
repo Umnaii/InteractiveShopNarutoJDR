@@ -1,9 +1,9 @@
 # Boutique Shinobi
 
 Une boutique shinobi jouable au clavier ou au téléphone, pour gérer l'argent (Ryo), les
-achats d'équipement et l'inventaire persistant de plusieurs personnages, sur la base du
-supplément `boutique_shinobi_catalogue.md` (compatible avec le système D10 / Succès du
-livre de base Shinobi-Naruto-JDR).
+achats d'équipement et l'inventaire persistant de plusieurs personnages, selon les règles
+« Système d'argent — JDR Naruto » (compatibles avec le système D10 / Succès du livre de
+base Shinobi-Naruto-JDR).
 
 Application 100 % statique : HTML/CSS/JavaScript vanilla, sans framework, sans étape de
 build, sans dépendance npm, sans serveur. Aucune donnée ne quitte l'appareil : tout est
@@ -12,16 +12,16 @@ stocké dans le `localStorage` du navigateur.
 ## Fonctionnalités
 
 Pages, dans l'ordre de la navigation : **Fiche** (page d'accueil), **Inventaire**,
-**Boutique** (avec la légende des raretés en bas), **Panier**, **Missions**, **Ennemis**, **Profils**.
+**Boutique** (avec la légende des raretés en bas), **Panier**, **Missions**, **Ennemis**, **Carte**, **Profils**.
 
 - **Profils multiples** : créer, renommer, dupliquer, supprimer des personnages (Genin /
   Chûnin / Jônin), chacun avec son solde de Ryo, son inventaire et son historique de
   transactions. Depuis la page Profils, « Voir tout l'historique » ouvre le journal complet
-  d'un personnage et permet de le télécharger en CSV.
-- **Boutique** : parcourir les 10 catégories du catalogue (A à J), filtrer par catégorie,
+  d'un personnage.
+- **Boutique** : parcourir les 7 catégories du catalogue (Combat, Infiltration, Perception, Soutien, Armes de
+  jet, Parchemins et informations, Armes légendaires), filtrer par catégorie,
   rareté (sélection multiple), type ou nom, trier par prix croissant/décroissant,
-  afficher/masquer les objets hors-commerce, et un « mode Conteur » pour révéler les objets
-  réservés (substances restreintes, objets d'intrigue). En Combat, chaque arme existe aussi
+  afficher/masquer les objets hors-commerce. En Combat, chaque arme existe aussi
   sous d'autres **apparences** pour le roleplay (bâton, tonfas, kama, naginata, kusarigama,
   griffes, zanbatō…), badge « Apparence » : même prix, même rareté et même bonus que l'arme
   dont elles reprennent les stats.
@@ -29,19 +29,18 @@ Pages, dans l'ordre de la navigation : **Fiche** (page d'accueil), **Inventaire*
   total, ajustez les quantités ou retirez une ligne, puis validez l'achat en une seule
   transaction pour le profil actif.
 - **Fiche objet** : détail complet (rareté, prix, conditions d'utilisation, effet chiffré),
-  accessible en cliquant un objet ou via une URL du type `#/item/kunai-explosif`, avec achat
+  accessible en cliquant un objet ou via une URL du type `#/item/pack-kunai`, avec achat
   immédiat ou ajout au panier.
-- **Légende des raretés** (en bas de la Boutique) : le tableau ★ à ★★★★★ du catalogue, avec
+- **Légende des raretés** (en bas de la Boutique) : le tableau ★ à ★★★★★, avec
   où trouver l'objet et ce que ça représente.
 - **Inventaire** : objets possédés par profil actif, groupés par catégorie, avec
   consommation, revente à 50 % du prix d'achat, ou **annulation d'un achat récent** (remboursement
   intégral, pour corriger un achat par erreur), et la valeur totale de l'inventaire.
 - **Missions & paie** : calculateur de rang de mission (D à S, plus un rang « Libre / Autre »
-  pour un montant hors-barème) avec récompense par défaut et fourchette usuelle, part du
-  village (15 %), répartition entre ninjas participants (bonus 1,5 part pour le chef
-  d'équipe en option), crédit en un clic vers un ou plusieurs profils, un formulaire
+  pour un montant hors-barème) avec récompense par défaut et fourchette usuelle,
+  partage à parts égales entre les profils participants, crédit en un clic, un formulaire
   d'ajustement manuel (décision du conteur), et un **journal des missions** (réservé au
-  conteur, non visible des joueurs) téléchargeable en CSV.
+  conteur, non visible des joueurs).
 - **Ennemis** (pour le conteur, règles p. 108-109) : un **jet libre** (n'importe quel nombre de
   D10 et de succès automatiques), et les PNJ de la séance sans fiche détaillée : **seconds
   couteaux** (nom, D10, succès auto, énergie vitale ; le tableau « Valeur d'un PNJ », de Genin
@@ -72,9 +71,73 @@ Pages, dans l'ordre de la navigation : **Fiche** (page d'accueil), **Inventaire*
   Le bouton **Imprimer** ouvre un aperçu de la fiche papier `ShinobiFichePerso.pdf` remplie
   avec les valeurs du personnage, puis l'imprime sur une page A4 paysage (ou en PDF via
   « Enregistrer au format PDF » du navigateur).
+- **Carte** (pour le conteur) : la carte de combat sur grille, décrite ci-dessous.
 - **Export / import de profil** : téléchargez un profil (fiche de personnage comprise) en
   fichier `.json` depuis la page Profils ou la Fiche, et rechargez-le plus tard sur un autre
   appareil ou navigateur (voir ci-dessous).
+
+## La carte de combat
+
+Une carte sur grille pour placer et déplacer les pions. Aucune règle n'est calculée et aucun
+dé n'est lancé : cela se fait à la table ou depuis les fiches.
+
+1. **Créer une carte** (taille réglable), puis la dessiner au **Crayon** : maintenir le clic
+   et glisser pour tracer le décor (route, sable, eau, arbres, rochers, bâtiments), des murs
+   (résistance au choix), du terrain difficile, du vide ou des hauteurs. Le fond est de
+   l'herbe. Les arbres donnent un couvert de +1, les rochers +3. La **Gomme** remet la case à
+   nu. Un trait s'annule d'un coup. Les pions ne se déplacent pas tant que le Crayon est
+   ouvert. Les dessins sont dans `img/map/`.
+   **Bâtiments** : au-dessus de la carte, « 🏯 Toits » ou « 🚪 Intérieurs ». Un pion posé sur
+   un bâtiment va sur le toit ou à l'intérieur selon la vue choisie ; sa fiche permet aussi
+   d'entrer ou de monter. Un petit rond en pointillés signale qui est à l'autre étage. En vue
+   « Intérieurs », le Crayon aménage : cloisons (bloquent), portes, tatamis, tables (+1),
+   caisses (+3), lits, boue, murs. On ne voit pas du dedans vers le dehors, et du haut d'un
+   toit les autres bâtiments ne gênent pas la vue.
+   **Pièce par pièce** : chez les joueurs, l'intérieur est noir tant qu'il n'est pas découvert
+   (décor, pions, rounds des ennemis). Cloisons et portes séparent les pièces. Ils entrent par
+   une porte, découvrent la pièce, puis passent la porte suivante ; ce qui est découvert le
+   reste. Un bâtiment sans porte d'entrée s'ouvre par n'importe quel bord. En vue
+   « Intérieurs », le conteur voit tout, les pièces inconnues teintées, avec un œil par pièce
+   pour la dévoiler ou la recacher (puis « Montrer aux joueurs »).
+2. **Pions** : un nom, un camp (bleu allié, rouge ennemi), « Ajouter sur la carte », puis un
+   clic par pion jusqu'à « Terminé ». Les **joueurs** : un bouton par profil de l'ordinateur,
+   ou « Importer des joueurs » (profils exportés, plusieurs à la fois), puis un clic par
+   joueur. Un **mur** cliqué ouvre sa résistance : « − » quand il encaisse une attaque, il
+   s'écroule à 0. Les **groupes d'ennemis** créés sur la page Ennemis ont
+   chacun un bouton : un clic pose ensuite chaque ennemi (« Importer un fichier de groupe »
+   fait de même avec un groupe exporté). Pour déplacer : faire glisser le pion,
+   ou le cliquer puis cliquer une case (n'importe où, sauf cloison, mur ou case occupée).
+   Un ennemi arrive **masqué** : les joueurs ne voient ni son pion ni ses rounds tant que le
+   conteur ne l'a pas dévoilé (l'œil au coin du pion, ou « Caché aux joueurs » sur sa fiche).
+   « Hors combat » grise et barre un pion ; sa case devient du terrain difficile, où un autre
+   pion peut aller. « Sélectionner plusieurs pions » (ou Ctrl + clic)
+   permet de les dévoiler, masquer, mettre hors combat ou retirer d'un coup.
+3. **Mesurer** : distance, bande, ligne de vue, couvert et hauteur entre deux pions.
+4. **Zones et murs** : poser un gabarit, voir qui est touché, créer ou retirer des murs.
+5. **Rouleau d'initiative** (à droite de la carte) : choisir un pion, cliquer ses rounds. Les
+   rounds 13 à 24 apparaissent avec « Voir 13 à 24 », ou seuls dès qu'ils servent.
+   « Round suivant » descend le rouleau, « Nouveau tour » repart du premier en gardant la
+   répartition, « Reset » revient au tour 1 avec un rouleau vide. Sous le rouleau, chaque
+   ennemi a son jeton (le choisir, puis cliquer ses rounds). Chez les joueurs, un round
+   ennemi (dévoilé) n'apparaît que lorsque « Round suivant » l'atteint.
+6. **↶ Annuler** revient sur la dernière manipulation, y compris celles des joueurs (liste
+   oubliée au rechargement).
+7. **Écran joueurs** : ouvre la vue des joueurs dans un onglet ; le glisser sur le second
+   écran, puis F11. Il montre la carte **telle qu'au dernier « 📤 Montrer aux joueurs »** :
+   le conteur peut dessiner, placer ou déplacer sans que rien ne bouge chez eux. Seul le
+   rouleau d'initiative suit en direct. Les joueurs passent eux-mêmes de « Toits » à
+   « Intérieurs ». Les joueurs y déplacent leurs pions bleus (clic sur le pion puis sur la
+   case, ou glisser), sauf ceux qui sont hors combat. Ils placent aussi leur initiative :
+   choisir son personnage (jetons sous le rouleau), puis cliquer un round (recliquer
+   l'enlève). Pour leurs capacités, « Créer un mur » (avec sa résistance) et « Terrain
+   difficile » : choisir la forme, cliquer la carte, puis « Créer ». Le reste du décor reste au
+   conteur, qui peut annuler ou effacer (« Crayon », Gomme). Ce que font les joueurs arrive
+   tout de suite sur la carte du conteur.
+   Cela fonctionne sur **le même ordinateur** : un joueur sur son téléphone ou son propre PC
+   ne verrait pas la partie.
+Les cases s'agrandissent pour que la carte remplisse l'écran ; « − » et « + » changent leur
+taille. **Exporter** enregistre la carte vierge ou le combat en cours ; **Importer** recharge
+le fichier comme une nouvelle carte.
 
 ## Lancer l'application en local
 
@@ -98,7 +161,8 @@ données à gérer : uploadez le dossier, c'est fini.
 ## Persistance des données
 
 Tout est stocké dans le `localStorage` du navigateur, sous des clés préfixées
-`shinobi-shop:v1:...` (profils, profil actif, réglages d'affichage, journal des missions, ennemis du conteur).
+`shinobi-shop:v1:...` (profils, profil actif, réglages d'affichage, journal des missions,
+ennemis du conteur, et cartes de combat).
 Rien n'est envoyé sur le réseau — il n'y a ni backend ni base de données. Les données
 restent donc propres à un navigateur et un appareil : si vous jouez depuis plusieurs
 appareils, chacun aura son propre état local.
@@ -130,7 +194,7 @@ fonctionne quand même en mémoire et la Fiche affiche un avertissement : pensez
 ### Réinitialiser les données
 
 Pour repartir de zéro (tout supprimer : profils, soldes, inventaires, historiques,
-réglages) :
+réglages, et cartes de combat — exporter d'abord ce que l'on veut garder) :
 
 - Dans les outils de développement du navigateur (F12) → onglet **Application**
   (Chrome/Edge) ou **Stockage** (Firefox) → **Stockage local** → supprimez les entrées

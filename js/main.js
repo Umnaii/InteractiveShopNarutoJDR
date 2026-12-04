@@ -20,6 +20,8 @@
   const { renderCartView } = App.cartView;
   const { renderSheetView } = App.sheetView;
   const { renderEnemiesView } = App.enemiesView;
+  const { renderMapView } = App.mapView;
+  const { renderPlayersView } = App.playersView;
   const { h, clearElement } = App.dom;
 
   /** Page order: the character sheet first (also the home page, see boot()). */
@@ -30,6 +32,7 @@
     { path: "/cart", label: "Panier" },
     { path: "/missions", label: "Missions" },
     { path: "/enemies", label: "Ennemis" },
+    { path: "/map", label: "Carte" },
     { path: "/profiles", label: "Profils" },
   ];
 
@@ -96,6 +99,9 @@
     registerRoute("/inventory", () => renderInventoryView(view()));
     registerRoute("/missions", () => renderMissionsView(view()));
     registerRoute("/enemies", () => renderEnemiesView(view()));
+    registerRoute("/map", () => renderMapView(view()));
+    // The players' screen, opened from the map in its own tab.
+    registerRoute("/players", () => renderPlayersView(view()));
     registerRoute("/profiles", () => renderProfilesView(view()));
     registerRoute("/sheet", () => renderSheetView(view()));
 

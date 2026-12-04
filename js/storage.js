@@ -20,21 +20,27 @@
     missionLog: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:mission-log`,
     enemies: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:enemies`,
     enemyGroups: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:enemy-groups`,
+    maps: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:maps`,
+    mapPrefs: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:map-prefs`,
+    shownMap: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:shown-map`,
   };
 
   /**
    * Build the default, empty-but-valid application state.
    * Used whenever localStorage is empty, corrupted, or missing keys.
-   * @returns {{profiles: Array, activeProfileId: string|null, settings: {gmMode: boolean, showHorsCommerce: boolean}, missionLog: Array, enemies: Array, enemyGroups: Array}}
+   * @returns {{profiles: Array, activeProfileId: string|null, settings: {showHorsCommerce: boolean}, missionLog: Array, enemies: Array, enemyGroups: Array}}
    */
   function getDefaultAppState() {
     return {
       profiles: [],
       activeProfileId: null,
-      settings: { gmMode: false, showHorsCommerce: false },
+      settings: { showHorsCommerce: false },
       missionLog: [],
       enemies: [],
       enemyGroups: [],
+      maps: [],
+      mapPrefs: { activeMapId: null },
+      shownMap: null,
     };
   }
 
@@ -125,7 +131,7 @@
   /**
    * Load the full application state from localStorage, applying migrations and
    * falling back to a clean default state for any piece that is missing or corrupted.
-   * @returns {{profiles: Array, activeProfileId: string|null, settings: {gmMode: boolean, showHorsCommerce: boolean}, missionLog: Array, enemies: Array, enemyGroups: Array}}
+   * @returns {{profiles: Array, activeProfileId: string|null, settings: {showHorsCommerce: boolean}, missionLog: Array, enemies: Array, enemyGroups: Array}}
    */
   function loadAppState() {
     ensureSchemaVersion();
@@ -138,11 +144,18 @@
     const enemies = readJSON(KEYS.enemies, defaults.enemies);
     const enemyGroups = readJSON(KEYS.enemyGroups, defaults.enemyGroups);
 
+    const maps = readJSON(KEYS.maps, defaults.maps);
+    const mapPrefs = readJSON(KEYS.mapPrefs, defaults.mapPrefs);
+
     return {
+      // Battle map: maps are sanitized by App.mapFiles when read.
+      maps: Array.isArray(maps) ? maps : defaults.maps,
+      mapPrefs: { activeMapId: typeof mapPrefs?.activeMapId === "string" ? mapPrefs.activeMapId : null },
+      // The map as the players were last shown it.
+      shownMap: readJSON(KEYS.shownMap, null),
       profiles: Array.isArray(profiles) ? profiles : defaults.profiles,
       activeProfileId: typeof activeProfileId === "string" ? activeProfileId : defaults.activeProfileId,
       settings: {
-        gmMode: Boolean(storedSettings?.gmMode),
         showHorsCommerce: Boolean(storedSettings?.showHorsCommerce),
       },
       missionLog: Array.isArray(missionLog) ? missionLog : defaults.missionLog,
@@ -171,8 +184,8 @@
   }
 
   /**
-   * Persist app-wide UI settings (GM mode, hors-commerce visibility, ...).
-   * @param {{gmMode: boolean, showHorsCommerce: boolean}} settings
+   * Persist app-wide UI settings (hors-commerce visibility).
+   * @param {{showHorsCommerce: boolean}} settings
    * @returns {void}
    */
   function saveSettings(settings) {
@@ -206,25 +219,35 @@
     writeJSON(KEYS.enemyGroups, enemyGroups);
   }
 
+  /** Persist the battle maps, with their ongoing combat. */
+  function saveMaps(maps) {
+    writeJSON(KEYS.maps, maps);
+  }
+
+  /** Persist the map the players see. */
+  function saveShownMap(map) {
+    writeJSON(KEYS.shownMap, map);
+  }
+
+  /** Persist which map is open. */
+  function saveMapPrefs(mapPrefs) {
+    writeJSON(KEYS.mapPrefs, mapPrefs);
+  }
+
   /**
-   * Erase all Boutique Shinobi data from localStorage, restoring a clean slate.
+   * Call back when another tab or window of the site saved something (the browser tells
+   * every tab but the one that wrote).
+   * @param {() => void} callback
    * @returns {void}
    */
-  function resetAllData() {
-    try {
-      window.localStorage.removeItem(KEYS.profiles);
-      window.localStorage.removeItem(KEYS.activeProfileId);
-      window.localStorage.removeItem(KEYS.settings);
-      window.localStorage.removeItem(KEYS.missionLog);
-      window.localStorage.removeItem(KEYS.enemies);
-      window.localStorage.removeItem(KEYS.enemyGroups);
-      window.localStorage.removeItem(KEYS.schemaVersion);
-    } catch (error) {
-      console.warn("[storage] Failed to reset data.", error);
-    }
+  function onExternalChange(callback) {
+    window.addEventListener("storage", (event) => {
+      if (event.key === null || event.key.startsWith(STORAGE_PREFIX)) callback();
+    });
   }
 
   App.storage = {
+    onExternalChange,
     getDefaultAppState,
     loadAppState,
     saveProfiles,
@@ -233,7 +256,9 @@
     saveMissionLog,
     saveEnemies,
     saveEnemyGroups,
-    resetAllData,
+    saveMaps,
+    saveMapPrefs,
+    saveShownMap,
     isStorageWritable,
   };
 })();

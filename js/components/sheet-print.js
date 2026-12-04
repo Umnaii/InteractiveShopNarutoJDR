@@ -20,7 +20,7 @@
   const R = App.ninjaRules;
   const C = App.sheetCalc;
   const { getItemById } = App.economy;
-  const { formatRyo } = App.format;
+  const { formatRyo, signed } = App.format;
   const { h } = App.dom;
 
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -108,7 +108,6 @@
   const KG_TEXT_WIDTH = 190;
 
   /** Ink colors, matching what is already printed on the sheet. */
-  const INK = "#1d2f5c";
   const INK_RED = "#9b1c1c";
 
   // --- Small helpers ---
@@ -116,10 +115,6 @@
   const pctX = (x) => `${(x / PAGE_W) * 100}%`;
   const pctY = (y) => `${(y / PAGE_H) * 100}%`;
   const cqw = (size) => `${(size / PAGE_W) * 100}cqw`;
-
-  function signed(value) {
-    return value > 0 ? `+${value}` : value < 0 ? `−${Math.abs(value)}` : "0";
-  }
 
   /**
    * One line of text in a blank of the sheet.
@@ -486,5 +481,5 @@
     });
   }
 
-  App.sheetPrint = { openPrintPreview, buildPrintSheet, fitText };
+  App.sheetPrint = { openPrintPreview };
 })();

@@ -305,10 +305,6 @@
   white-space: nowrap;
 }
 
-.payout-receipt__row--cut dd {
-  color: var(--color-danger);
-}
-
 .payout-receipt__row--total dt {
   color: var(--color-text);
   font-weight: 700;
@@ -383,7 +379,6 @@
 
 .badge--type-consommable { color: var(--color-warning); border-color: var(--color-warning-soft); }
 .badge--type-permanent { color: var(--color-success); border-color: var(--color-success-soft); }
-.badge--type-restreint { color: var(--color-danger); border-color: var(--color-danger-soft); }
 .badge--type-intrigue { color: var(--rarity-4); }
 
 .badge--muted {
@@ -410,10 +405,6 @@
 .stars[data-tier="3"] { color: var(--rarity-3); }
 .stars[data-tier="4"] { color: var(--rarity-4); }
 .stars[data-tier="5"] { color: var(--rarity-5); text-shadow: 0 0 8px currentColor; }
-
-.stars__empty {
-  color: var(--color-border-strong);
-}
 
 /* --- Tables --- */
 .table {
@@ -1042,7 +1033,7 @@
   }
 }
 
-/* --- Red round seal with an initial (profile switcher) --- */
+/* --- Red round seal with an initial (profile switcher, profiles, missions, sheet) --- */
 .profile-seal {
   display: inline-flex;
   align-items: center;

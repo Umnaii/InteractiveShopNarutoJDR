@@ -23,17 +23,9 @@
   const { getProfileById } = App.profiles;
   const { h, clearElement, rerenderKeepingFocus } = App.dom;
   const { openModal, closeModal } = App.modal;
-  const { formatDateTime } = App.format;
+  const { formatDateTime, signed, plural } = App.format;
 
   const DIE_KIND_LABELS = { crit: "2 succès", success: "1 succès", cancel: "annule 1 succès", fail: "rien" };
-
-  function signed(value) {
-    return value > 0 ? `+${value}` : value < 0 ? `−${Math.abs(value)}` : "0";
-  }
-
-  function plural(count, singular, pluralForm) {
-    return `${count} ${Math.abs(count) > 1 ? pluralForm : singular}`;
-  }
 
   /** −/value/+ control used for the manual adjustments. */
   function stepper({ label, value, onChange, focusKey, min, max }) {
@@ -107,26 +99,33 @@
       const mastery = technique ? C.masteryLevel(sheet.techniques.find((tech) => tech.id === technique.id)?.mastery ?? technique.mastery) : null;
       const elementBonus = technique ? C.elementValue(sheet, technique.element) : 0;
       const pendingSuccesses = sheet.pendingAspects.filter((key) => key === "successes").length * 2;
+      // Name the items behind the equipment successes (shown in the result and the history).
+      const successItems = equipment.legendary ? [] : items.filter((item) => item.successes > 0).map((item) => item.name);
+      const equipmentSuccessLabel = equipment.legendary
+        ? `Arme légendaire (${equipment.legendary})`
+        : successItems.length
+          ? `Équipement (${successItems.join(", ")})`
+          : "Équipement";
 
       const diceParts = [
         { label: statDef.label, value: sheet.stats[config.stat] },
         useArt ? { label: C.artDef(config.art).label, value: artValue } : null,
         equipment.dice ? { label: equipment.legendary ? `Arme légendaire (${equipment.legendary})` : "Équipement", value: equipment.dice } : null,
         extraChakra ? { label: "Chakra supplémentaire", value: extraChakra } : null,
-        mastery && mastery.dice ? { label: `Maîtrise ${mastery.label}`, value: mastery.dice } : null,
+        mastery && mastery.dice ? { label: `Maîtrise (${mastery.label})`, value: mastery.dice } : null,
         config.diceAdjust ? { label: "Ajustement", value: config.diceAdjust } : null,
       ].filter(Boolean);
       const autoParts = [
-        mastery && mastery.successes ? { label: `Maîtrise ${mastery.label}`, value: mastery.successes } : null,
+        mastery && mastery.successes ? { label: `Maîtrise (${mastery.label})`, value: mastery.successes } : null,
         technique && technique.element && elementBonus ? { label: `Élément ${C.elementLabel(technique.element)}`, value: elementBonus } : null,
-        equipment.successes ? { label: equipment.legendary ? "Arme légendaire" : "Équipement", value: equipment.successes } : null,
+        equipment.successes ? { label: equipmentSuccessLabel, value: equipment.successes } : null,
         pendingSuccesses ? { label: "Aspect appelé", value: pendingSuccesses } : null,
         config.successAdjust ? { label: "Ajustement", value: config.successAdjust } : null,
       ].filter(Boolean);
 
       const dice = Math.max(0, diceParts.reduce((total, part) => total + part.value, 0));
       const auto = autoParts.reduce((total, part) => total + part.value, 0);
-      return { dice, auto, diceParts, autoParts, equipment, items };
+      return { dice, auto, diceParts, autoParts, equipment };
     }
 
     function rollLabel(sheet) {
@@ -143,6 +142,8 @@
         label: roll.label,
         dice: roll.dice.map((die) => ({ ...die })),
         auto: roll.auto,
+        // Where the automatic successes came from (item, technique mastery, element, aspect...).
+        autoParts: roll.autoParts.map((part) => ({ label: part.label, value: part.value })),
         total: C.countSuccesses(values, roll.ignoreFours) + roll.auto,
       });
     }
@@ -160,7 +161,6 @@
         dice: Array.from({ length: pool.dice }, () => ({ value: C.rollD10(), rerolled: false })),
         auto: pool.auto,
         autoParts: pool.autoParts,
-        diceParts: pool.diceParts,
         ignoreFours: consumed.includes("ignore4"),
         rerollFails: consumed.includes("rerollFails") ? "available" : null,
         ignoreWounds: consumed.includes("ignoreWounds"),
@@ -496,6 +496,9 @@
               h("span", { class: "roll-history__total" }, `${entry.total} · ${C.qualityFor(entry.total).label}`),
               h("span", {}, entry.label),
               h("span", { class: "roll-history__dice" }, entry.dice.length ? `Dés : ${entry.dice.map((die) => die.value).join(" ")} · auto ${signed(entry.auto)}` : `auto ${signed(entry.auto)}`),
+              entry.autoParts.length
+                ? h("span", { class: "roll-history__auto" }, `Succès auto : ${entry.autoParts.map((part) => `${part.label} ${signed(part.value)}`).join(", ")}`)
+                : null,
               h("span", { class: "text-faint" }, formatDateTime(entry.timestamp)),
             ]),
           ),

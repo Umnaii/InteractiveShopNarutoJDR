@@ -1,5 +1,5 @@
 /**
- * Rarity legend, extracted from boutique_shinobi_catalogue.md, section 2.
+ * Rarity legend, extracted from References/boutique_shinobi_catalogue.md (archive), section 2.
  * Rarity is not just a price: it says where and from whom the item can be obtained.
  * Plain script: attaches its data to the shared App namespace as App.rarities.
  *

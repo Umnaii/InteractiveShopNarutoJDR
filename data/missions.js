@@ -3,7 +3,7 @@
  * Plain script: attaches its data to the shared App namespace as App.missions.
  *
  * @typedef {Object} MissionRank
- * @property {string} rank - "D" | "C" | "B" | "A" | "S".
+ * @property {string} rank - "D" | "C" | "B" | "A" | "S" | "Libre".
  * @property {number} defaultReward - Default total Ryo reward for this rank.
  * @property {number} min - Minimum Ryo in the typical range.
  * @property {number|null} max - Maximum Ryo in the typical range, or null for an open-ended range (e.g. "S: 1 000 000+").
@@ -26,23 +26,14 @@
     { rank: "Libre", defaultReward: 0, min: 0, max: null },
   ];
 
-  /** Fraction of the gross mission reward kept by the village. */
-  const VILLAGE_CUT_RATE = 0.15;
-
-  /** Default number of ninja splitting a mission's net reward. */
-  const DEFAULT_PARTY_SIZE = 6;
-
-  /** Share multiplier applied to the team leader when the "leader bonus" is enabled. */
-  const LEADER_SHARE_MULTIPLIER = 1.5;
-
   /**
    * Look up a mission rank's payout rules by its letter.
-   * @param {string} rank - "D" | "C" | "B" | "A" | "S".
+   * @param {string} rank - "D" | "C" | "B" | "A" | "S" | "Libre".
    * @returns {MissionRank|undefined}
    */
   function getMissionRank(rank) {
     return MISSION_RANKS.find((entry) => entry.rank === rank);
   }
 
-  App.missions = { MISSION_RANKS, VILLAGE_CUT_RATE, DEFAULT_PARTY_SIZE, LEADER_SHARE_MULTIPLIER, getMissionRank };
+  App.missions = { MISSION_RANKS, getMissionRank };
 })();

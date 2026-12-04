@@ -5,7 +5,7 @@
  * Kekkei Genkai slots in the bottom corners. A nature lights up when its prerequisites are
  * met and is drawn solid once unlocked. Display only: the controls live in the sheet view.
  * Plain script: attaches its API to the shared App namespace as App.elementWheel.
- * Depends on App.ninjaRules, App.sheetCalc (must be loaded first).
+ * Depends on App.ninjaRules, App.sheetCalc, App.format (must be loaded first).
  */
 
 (function () {
@@ -14,6 +14,7 @@
 
   const R = App.ninjaRules;
   const C = App.sheetCalc;
+  const { signed } = App.format;
   const SVG_NS = "http://www.w3.org/2000/svg";
 
   const VIEW_BOX = "0 -12 600 524";
@@ -43,10 +44,6 @@
       element.append(typeof child === "string" ? document.createTextNode(child) : child);
     }
     return element;
-  }
-
-  function signed(value) {
-    return value > 0 ? `+${value}` : String(value);
   }
 
   /** A point on the segment from `from` towards `to`, `distance` away from `from`. */

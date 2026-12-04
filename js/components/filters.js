@@ -21,7 +21,7 @@
   const { CATEGORY_LABELS } = App.items;
   const { typeLabel } = App.format;
 
-  const ITEM_TYPES = ["consommable", "permanent", "restreint", "intrigue"];
+  const ITEM_TYPES = ["consommable", "permanent", "intrigue"];
 
   /**
    * Build the shop filter bar.

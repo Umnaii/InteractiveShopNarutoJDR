@@ -164,7 +164,7 @@
       if (!(key in sheet.stats)) return { ok: false, message: "Caractéristique inconnue." };
       const next = sheet.stats[key] + delta;
       if (next < R.STAT_MIN || next > R.STAT_MAX) return { ok: false, message: `Une caractéristique va de ${R.STAT_MIN} à ${R.STAT_MAX}.` };
-      if (sheet.mode === "creation" && delta > 0 && C.creationBudget(sheet, profile.rank).stats.remaining < delta) {
+      if (delta > 0 && C.creationBudget(sheet, profile.rank).stats.remaining < delta) {
         return { ok: false, message: "Plus de points de caractéristique à répartir." };
       }
       sheet.stats[key] = next;
@@ -185,7 +185,7 @@
       if (!(key in sheet.arts)) return { ok: false, message: "Art ninja inconnu." };
       const next = sheet.arts[key] + delta;
       if (next < 0) return { ok: false, message: "Un art ninja ne descend pas sous 0." };
-      if (sheet.mode === "creation" && delta > 0) {
+      if (delta > 0) {
         const budget = C.creationBudget(sheet, profile.rank);
         if (budget.arts.remaining < delta) return { ok: false, message: "Plus de points d'art ninja à répartir." };
         if (next > budget.arts.max) return { ok: false, message: `Maximum ${budget.arts.max} par art à la création.` };
@@ -239,15 +239,14 @@
    * Add a technique (Débutant). Creation mode: paid from the creation PA. Play mode: always
    * paid 1 PA from the ledger (or learned from a shop scroll, see learnTechniqueFromScroll).
    * @param {string} profileId
-   * @returns {{ok: boolean, message?: string, techniqueId?: string}}
+   * @returns {{ok: boolean, message?: string}}
    */
   function addTechnique(profileId) {
     return updateSheet(profileId, (sheet, profile) => {
       if (sheet.mode === "creation") {
         if (C.creationBudget(sheet, profile.rank).pa.remaining < R.NEW_TECHNIQUE_COST) return { ok: false, message: "Plus de PA de création pour une nouvelle technique." };
-        const technique = C.createTechnique({ origin: "creation" });
-        sheet.techniques.push(technique);
-        return { ok: true, techniqueId: technique.id };
+        sheet.techniques.push(C.createTechnique({ origin: "creation" }));
+        return;
       }
       const technique = C.createTechnique({ origin: "play" });
       const purchase = C.newTechniqueCost();
@@ -255,7 +254,6 @@
       if (refusal) return refusal;
       addSpending(sheet, purchase, "Nouvelle technique (Débutant)", { type: "techniqueNew", techniqueId: technique.id });
       sheet.techniques.push(technique);
-      return { ok: true, techniqueId: technique.id };
     });
   }
 
@@ -276,7 +274,7 @@
    * (Débutant) without spending PA. The scroll leaves the inventory.
    * @param {string} profileId
    * @param {string} itemId - One of the "parchemin-technique-*" items.
-   * @returns {{ok: boolean, message?: string, techniqueId?: string}}
+   * @returns {{ok: boolean, message?: string}}
    */
   function learnTechniqueFromScroll(profileId, itemId) {
     const profile = getProfileById(profileId);
@@ -289,9 +287,8 @@
     if (!consumed.ok) return consumed;
     const scrollName = App.economy.getItemById(itemId)?.name ?? "parchemin";
     return updateSheet(profileId, (sheet) => {
-      const technique = C.createTechnique({ origin: "play", name: "" });
-      sheet.techniques.push(technique);
-      return { ok: true, techniqueId: technique.id, message: `Technique apprise grâce au ${scrollName.toLowerCase()}.` };
+      sheet.techniques.push(C.createTechnique({ origin: "play" }));
+      return { ok: true, message: `Technique apprise grâce au ${scrollName.toLowerCase()}.` };
     });
   }
 

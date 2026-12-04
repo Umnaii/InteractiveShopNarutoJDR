@@ -245,12 +245,6 @@
     });
   }
 
-  /** Remove every enemy and every group. */
-  function clearEnemies() {
-    setEnemyData([], []);
-    return { ok: true };
-  }
-
   /** Remove the enemies that are not filed in a group (e.g. at the end of a fight). */
   function clearUnfiledEnemies() {
     setEnemies(getEnemies().filter((enemy) => enemy.groupId));
@@ -424,9 +418,6 @@
     NAME_MAX_LENGTH,
     tierDef,
     rangeLabel,
-    suggestedValues,
-    normalizeEnemy,
-    normalizeGroup,
     getEnemies,
     getGroups,
     enemiesInGroup,
@@ -438,7 +429,6 @@
     setEnemyVitalityMax,
     duplicateEnemy,
     removeEnemy,
-    clearEnemies,
     clearUnfiledEnemies,
     createGroup,
     renameGroup,

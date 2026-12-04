@@ -3,7 +3,7 @@
  * mission payout arithmetic. No other module may mutate a profile's balance,
  * inventory or transaction history.
  * Plain script: attaches its API to the shared App namespace as App.economy.
- * Depends on App.items, App.missions, App.state, App.profiles (must be loaded first).
+ * Depends on App.items, App.state, App.profiles (must be loaded first).
  */
 
 (function () {
@@ -11,7 +11,6 @@
   window.App = window.App || {};
 
   const { ITEMS } = App.items;
-  const { VILLAGE_CUT_RATE, LEADER_SHARE_MULTIPLIER } = App.missions;
   const { getProfiles, setProfiles, getMissionLog, setMissionLog } = App.state;
   const { getProfileById } = App.profiles;
 
@@ -25,35 +24,31 @@
   }
 
   /**
-   * Resolve a single, concrete Ryo price for an item, used for purchase/resale math.
-   * Ranged prices resolve to their lower bound; hors-commerce items resolve to 0.
+   * Ryo price of one unit of an item, used for purchase/resale math.
    * @param {object} item
    * @returns {number}
    */
   function getItemUnitPrice(item) {
-    if (item.price === null || item.price === undefined) return 0;
-    if (typeof item.price === "number") return item.price;
-    return item.price.min;
+    return item.price;
   }
 
   /**
-   * Total Ryo price for buying a given quantity of an item, automatically applying the
-   * catalogue's bulk-pack discount (item.bulk, e.g. shuriken: 5 for 450 instead of 5x100)
-   * as many times as it fits, with any remainder priced per unit. This is the only place
-   * that should compute what a purchase costs — views must not multiply price by quantity
-   * themselves, or they'll silently skip the discount.
+   * Total Ryo price for buying a given quantity of an item.
    * @param {object} item
    * @param {number} quantity
    * @returns {number}
    */
   function getItemTotalPrice(item, quantity) {
-    const unitPrice = getItemUnitPrice(item);
-    if (!item.bulk || quantity < item.bulk.quantity) {
-      return unitPrice * quantity;
-    }
-    const packCount = Math.floor(quantity / item.bulk.quantity);
-    const remainder = quantity % item.bulk.quantity;
-    return packCount * item.bulk.price + remainder * unitPrice;
+    return getItemUnitPrice(item) * quantity;
+  }
+
+  /**
+   * Ryo paid back for reselling one unit of an item: 50% of its price.
+   * @param {object} item
+   * @returns {number}
+   */
+  function getItemResaleValue(item) {
+    return Math.round(getItemUnitPrice(item) * 0.5);
   }
 
   /**
@@ -257,7 +252,7 @@
       return { ok: false, message: `« ${item.name} » n'est pas possédé en quantité suffisante.` };
     }
 
-    const resaleValue = Math.round(getItemUnitPrice(item) * 0.5) * qty;
+    const resaleValue = getItemResaleValue(item) * qty;
     const inventory = profile.inventory
       .map((inv) => (inv.itemId === itemId ? { ...inv, quantity: inv.quantity - qty } : inv))
       .filter((inv) => inv.quantity > 0);
@@ -341,64 +336,27 @@
     return profile.inventory.reduce((total, entry) => {
       const item = getItemById(entry.itemId);
       if (!item) return total;
-      return total + Math.round(getItemUnitPrice(item) * 0.5) * entry.quantity;
+      return total + getItemResaleValue(item) * entry.quantity;
     }, 0);
   }
 
   /**
-   * @typedef {Object} MissionPayoutInput
-   * @property {string} rank - "D" | "C" | "B" | "A" | "S".
-   * @property {number} totalReward - Gross Ryo reward before the village cut.
-   * @property {number} partySize - Number of participating ninja.
-   * @property {boolean} leaderBonus - Whether the team leader gets 1.5 shares.
-   */
-
-  /**
    * @typedef {Object} MissionPayoutBreakdown
-   * @property {number} gross
-   * @property {number} villageCut
-   * @property {number} net
-   * @property {number} partySize
-   * @property {boolean} leaderBonus
-   * @property {number} shareEach - Share for a regular member (or everyone, if no leader bonus).
-   * @property {number|null} leaderShare - Leader's share, or null if leaderBonus is false.
+   * @property {number} gross - Total Ryo reward.
+   * @property {number} partySize - Number of participating ninja.
+   * @property {number} shareEach - Each participant's share.
    */
 
   /**
-   * Compute the gross -> village cut -> net -> per-ninja breakdown of a mission reward.
+   * Split a mission reward equally between its participants.
    * Pure function: does not touch state or storage.
-   * @param {MissionPayoutInput} input
+   * @param {{totalReward: number, partySize: number}} input
    * @returns {MissionPayoutBreakdown}
    */
-  function computeMissionPayout({ rank, totalReward, partySize, leaderBonus }) {
+  function computeMissionPayout({ totalReward, partySize }) {
     const gross = Math.max(0, Math.round(totalReward));
-    const villageCut = Math.round(gross * VILLAGE_CUT_RATE);
-    const net = gross - villageCut;
     const size = Math.max(1, Math.floor(partySize));
-
-    if (leaderBonus && size > 1) {
-      const totalShares = size - 1 + LEADER_SHARE_MULTIPLIER;
-      const shareUnit = net / totalShares;
-      return {
-        gross,
-        villageCut,
-        net,
-        partySize: size,
-        leaderBonus: true,
-        shareEach: Math.round(shareUnit),
-        leaderShare: Math.round(shareUnit * LEADER_SHARE_MULTIPLIER),
-      };
-    }
-
-    return {
-      gross,
-      villageCut,
-      net,
-      partySize: size,
-      leaderBonus: false,
-      shareEach: Math.round(net / size),
-      leaderShare: null,
-    };
+    return { gross, partySize: size, shareEach: Math.round(gross / size) };
   }
 
   /**
@@ -407,15 +365,10 @@
    * @property {number} timestamp
    * @property {string} rank
    * @property {number} gross
-   * @property {number} villageCut
-   * @property {number} net
    * @property {number} partySize
-   * @property {boolean} leaderBonus
    * @property {number} shareEach
-   * @property {number|null} leaderShare
    * @property {string[]} participantNames - Snapshot of names at the time of the mission,
    *   so the journal stays meaningful even if a profile is later renamed or deleted.
-   * @property {string|null} leaderName
    */
 
   /**
@@ -426,10 +379,9 @@
    * @param {string[]} profileIds
    * @param {MissionPayoutBreakdown} breakdown
    * @param {string} rank
-   * @param {string|null} leaderProfileId
    * @returns {{ok: boolean, message?: string}}
    */
-  function creditMissionPayout(profileIds, breakdown, rank, leaderProfileId) {
+  function creditMissionPayout(profileIds, breakdown, rank) {
     if (!profileIds.length) {
       return { ok: false, message: "Sélectionnez au moins un profil à créditer." };
     }
@@ -440,35 +392,26 @@
     const updated = profiles.map((profile) => {
       if (!profileIds.includes(profile.id)) return profile;
 
-      const isLeader = breakdown.leaderBonus && profile.id === leaderProfileId;
-      const share = isLeader ? breakdown.leaderShare : breakdown.shareEach;
-      const label = isLeader ? " (chef d'équipe)" : "";
-      const transaction = createTransaction("mission", share, `Mission de rang ${rank}${label} : part de mission`);
+      const transaction = createTransaction("mission", breakdown.shareEach, `Mission de rang ${rank} : part de mission`);
 
       return {
         ...profile,
-        balance: profile.balance + share,
+        balance: profile.balance + breakdown.shareEach,
         history: [transaction, ...profile.history],
       };
     });
 
     setProfiles(updated);
 
-    const leaderProfile = leaderProfileId ? participants.find((profile) => profile.id === leaderProfileId) : null;
     /** @type {MissionLogEntry} */
     const logEntry = {
       id: generateEconomyId("mission-log"),
       timestamp: Date.now(),
       rank,
       gross: breakdown.gross,
-      villageCut: breakdown.villageCut,
-      net: breakdown.net,
       partySize: breakdown.partySize,
-      leaderBonus: breakdown.leaderBonus,
       shareEach: breakdown.shareEach,
-      leaderShare: breakdown.leaderShare,
       participantNames: participants.map((profile) => profile.name),
-      leaderName: leaderProfile?.name ?? null,
     };
     setMissionLog([logEntry, ...getMissionLog()]);
 
@@ -479,6 +422,7 @@
     getItemById,
     getItemUnitPrice,
     getItemTotalPrice,
+    getItemResaleValue,
     purchaseItem,
     purchaseCart,
     undoLastPurchase,

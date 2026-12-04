@@ -11,38 +11,10 @@
 
   const { getProfiles, getActiveProfileId, subscribe } = App.state;
   const { createProfile, renameProfile, duplicateProfile, setActiveProfile, setProfileRank } = App.profiles;
-  const { getRankOptions, formatRyo, formatSignedRyo, formatDateTime, transactionKindLabel, csvEscape, initialOf } = App.format;
+  const { getRankOptions, formatRyo, formatSignedRyo, formatDateTime, transactionKindLabel, initialOf } = App.format;
   const { openModal, closeModal } = App.modal;
   const { h, clearElement, rerenderKeepingScroll } = App.dom;
-  const { slugify, downloadFile, downloadProfile, openImportPicker, confirmDeleteProfile } = App.profileTransfer;
-
-  /**
-   * Build the full transaction history of a profile as CSV text (French column headers,
-   * newest first — same order as it's stored/displayed). UTF-8 with CRLF line endings.
-   * @param {object} profile
-   * @returns {string}
-   */
-  function buildHistoryCsv(profile) {
-    const header = ["Date", "Type", "Montant (Ryo)", "Raison"];
-    const rows = profile.history.map((transaction) => [
-      formatDateTime(transaction.timestamp),
-      transactionKindLabel(transaction.kind),
-      transaction.amount,
-      transaction.reason,
-    ]);
-    return [header, ...rows].map((row) => row.map(csvEscape).join(",")).join("\r\n");
-  }
-
-  /**
-   * Trigger a browser download of a profile's full transaction history as a CSV file.
-   * @param {object} profile
-   * @returns {void}
-   */
-  function downloadHistoryCsv(profile) {
-    // Leading BOM so Excel opens the accented French text as UTF-8 instead of guessing ANSI.
-    const BOM = String.fromCharCode(0xfeff);
-    downloadFile(`boutique-shinobi-historique-${slugify(profile.name)}.csv`, BOM + buildHistoryCsv(profile), "text/csv;charset=utf-8");
-  }
+  const { downloadProfile, openImportPicker, confirmDeleteProfile } = App.profileTransfer;
 
   /**
    * Render the profiles view into a container.
@@ -231,9 +203,6 @@
     }
 
     function openFullHistoryModal(profile) {
-      const exportCsvButton = h("button", { class: "btn", type: "button" }, "Exporter en CSV");
-      exportCsvButton.addEventListener("click", () => downloadHistoryCsv(profile));
-
       const closeButton = h("button", { class: "btn btn--primary", type: "button" }, "Fermer");
       closeButton.addEventListener("click", () => closeModal());
 
@@ -264,7 +233,7 @@
       openModal({
         title: `Historique complet — ${profile.name}`,
         body: table,
-        footer: [exportCsvButton, closeButton],
+        footer: [closeButton],
         wide: true,
       });
     }

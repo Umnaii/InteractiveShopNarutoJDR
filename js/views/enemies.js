@@ -7,7 +7,7 @@
  * from a .json file in one go. Unfiled enemies are listed below the groups.
  *
  * Plain script: attaches its API to the shared App namespace as App.enemiesView.
- * Depends on App.ninjaRules, App.sheetCalc, App.enemies, App.state, App.dom, App.modal,
+ * Depends on App.format, App.ninjaRules, App.sheetCalc, App.enemies, App.state, App.dom, App.modal,
  * App.profileTransfer.
  */
 
@@ -17,6 +17,7 @@
 
   const R = App.ninjaRules;
   const C = App.sheetCalc;
+  const { signed } = App.format;
   const E = App.enemies;
   const { subscribe } = App.state;
   const { h, clearElement, rerenderKeepingFocus } = App.dom;
@@ -28,13 +29,9 @@
 
   const DIE_LABELS = { crit: "2 succès", success: "1 succès", cancel: "annule un succès", fail: "aucun succès" };
 
-  function signed(value) {
-    return value > 0 ? `+${value}` : value < 0 ? `−${Math.abs(value)}` : "0";
-  }
-
   /**
    * −/+ buttons around a number field the GM can also type in.
-   * @param {{value: number, min: number, max: number, label: string, focusKey: string, onChange: (value: number) => void, showSign?: boolean}} options
+   * @param {{value: number, min: number, max: number, label: string, focusKey: string, onChange: (value: number) => void}} options
    */
   function numberStepper({ value, min, max, label, focusKey, onChange }) {
     const input = h("input", {
@@ -246,12 +243,12 @@
         footer: count
           ? [
               h("button", { class: "btn", type: "button", onClick: () => closeModal() }, "Annuler"),
-              h("button", { class: "btn", type: "button", "data-action": "keep", onClick: () => deleteWith(false) }, "Garder les ennemis"),
-              h("button", { class: "btn btn--danger", type: "button", "data-action": "with", onClick: () => deleteWith(true) }, "Tout supprimer"),
+              h("button", { class: "btn", type: "button", onClick: () => deleteWith(false) }, "Garder les ennemis"),
+              h("button", { class: "btn btn--danger", type: "button", onClick: () => deleteWith(true) }, "Tout supprimer"),
             ]
           : [
               h("button", { class: "btn", type: "button", onClick: () => closeModal() }, "Annuler"),
-              h("button", { class: "btn btn--danger", type: "button", "data-action": "with", onClick: () => deleteWith(true) }, "Supprimer"),
+              h("button", { class: "btn btn--danger", type: "button", onClick: () => deleteWith(true) }, "Supprimer"),
             ],
       });
     }
@@ -409,7 +406,7 @@
             labelled(isGroup ? "Debout" : "Énergie vitale", numberStepper({ value: current, min: 0, max, label: `${enemy.name} : ${isGroup ? "figurants debout" : "énergie vitale"}`, focusKey: `${key}-vit`, onChange: (v) => E.setEnemyVitality(enemy.id, v) })),
             labelled(isGroup ? "Dans le groupe" : "Maximum", numberStepper({ value: max, min: 1, max: E.VITALITY_MAX, label: `${enemy.name} : ${isGroup ? "taille du groupe" : "énergie vitale maximum"}`, focusKey: `${key}-vitmax`, onChange: (v) => E.setEnemyVitalityMax(enemy.id, v) })),
           ]),
-          h("div", { class: "gauge gauge--vitality enemy-gauge", role: "img", "aria-label": `${current} sur ${max}` }, [
+          h("div", { class: "gauge gauge--vitality", role: "img", "aria-label": `${current} sur ${max}` }, [
             h("div", { class: "gauge__track" }, h("div", { class: "gauge__fill", style: `width:${Math.round(ratio * 100)}%` })),
           ]),
           E.enemyStatus(enemy) ? h("p", { class: "enemy-card__status" }, E.enemyStatus(enemy)) : null,

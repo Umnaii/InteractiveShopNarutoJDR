@@ -21,8 +21,12 @@
    * @returns {() => void} Cleanup function to call when leaving the view.
    */
   function renderCartView(container) {
-    function handleCheckout(profileId, lines, buttonRect) {
-      const result = purchaseCart(profileId, lines);
+    // True while a quantity is being typed: the view then updates its amounts in place,
+    // because rebuilding it would throw the cursor out of the field.
+    let typing = false;
+
+    function handleCheckout(profileId, buttonRect) {
+      const result = purchaseCart(profileId, getCart());
       if (!result.ok) {
         window.alert(result.message);
         return;
@@ -49,7 +53,16 @@
       }
 
       const lines = cart.map((line) => ({ line, item: getItemById(line.itemId) })).filter(({ item }) => item);
-      const grandTotal = lines.reduce((sum, { item, line }) => sum + getItemTotalPrice(item, line.quantity), 0);
+      const totalLabel = h("strong", {});
+
+      function updateGrandTotal() {
+        const total = getCart().reduce((sum, line) => {
+          const item = getItemById(line.itemId);
+          return item ? sum + getItemTotalPrice(item, line.quantity) : sum;
+        }, 0);
+        totalLabel.textContent = `Total : ${formatRyo(total)}`;
+      }
+      updateGrandTotal();
 
       const rows = lines.map(({ item, line }) => {
         const quantityInput = h("input", {
@@ -58,13 +71,29 @@
           value: line.quantity,
           "aria-label": `Quantité pour ${item.name}`,
         });
-        quantityInput.addEventListener("input", () => setCartQuantity(item.id, Number(quantityInput.value) || 0));
+        const subtotalCell = h("td", {}, formatRyo(getItemTotalPrice(item, line.quantity)));
+
+        quantityInput.addEventListener("input", () => {
+          const quantity = Math.floor(Number(quantityInput.value));
+          // An empty or zero field is a number being retyped, not a removal ("Retirer" does that).
+          if (!(quantity >= 1)) return;
+          typing = true;
+          setCartQuantity(item.id, quantity);
+          typing = false;
+          subtotalCell.textContent = formatRyo(getItemTotalPrice(item, quantity));
+          updateGrandTotal();
+        });
+        // Leaving the field empty or invalid shows the quantity actually kept.
+        quantityInput.addEventListener("blur", () => {
+          const kept = getCart().find((entry) => entry.itemId === item.id);
+          if (kept) quantityInput.value = kept.quantity;
+        });
 
         return h("tr", {}, [
           h("td", {}, h("a", { href: `#/item/${item.id}` }, item.name)),
           h("td", {}, formatRyo(getItemUnitPrice(item))),
           h("td", {}, quantityInput),
-          h("td", {}, formatRyo(getItemTotalPrice(item, line.quantity))),
+          subtotalCell,
           h(
             "td",
             {},
@@ -83,12 +112,8 @@
           disabled: !activeProfile,
           onClick: (event) => {
             if (!activeProfile) return;
-            handleCheckout(
-              activeProfile.id,
-              lines.map(({ line }) => ({ itemId: line.itemId, quantity: line.quantity })),
-              // Captured before purchasing: checkout empties the cart and re-renders the view.
-              event.currentTarget.getBoundingClientRect(),
-            );
+            // Captured before purchasing: checkout empties the cart and re-renders the view.
+            handleCheckout(activeProfile.id, event.currentTarget.getBoundingClientRect());
           },
         },
         "Valider l'achat",
@@ -105,7 +130,7 @@
             h("tbody", {}, rows),
           ]),
           h("div", { class: "row row--between" }, [
-            h("p", {}, [h("strong", {}, `Total : ${formatRyo(grandTotal)}`)]),
+            h("p", {}, [totalLabel]),
             h("div", { class: "row" }, [clearButton, checkoutButton]),
           ]),
           !activeProfile ? h("p", { class: "text-muted" }, "Sélectionnez un profil actif dans l'en-tête pour valider l'achat.") : null,
@@ -114,7 +139,9 @@
     }
 
     render();
-    return subscribe(() => rerenderKeepingScroll(render));
+    return subscribe(() => {
+      if (!typing) rerenderKeepingScroll(render);
+    });
   }
 
   App.cartView = { renderCartView };

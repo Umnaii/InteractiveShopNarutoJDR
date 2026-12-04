@@ -3,12 +3,15 @@
  * "References/ShinobiNarutoJdr.pdf": creation p. 36-55, natures p. 50-58,
  * game system p. 105-115, GM characters (PNJ) p. 108-109. Plain data only — every calculation lives in js/sheet-calc.js.
  * Plain script: attaches its data to the shared App namespace as App.ninjaRules.
- * No dependencies.
+ * Depends on App.rules (data/rules.js): dice, chakra costs, mastery and equipment caps live there.
  */
 
 (function () {
   "use strict";
   window.App = window.App || {};
+
+  const CAPS = App.rules.EQUIPMENT_CAPS;
+  const MASTERY = App.rules.MASTERY_EFFECTS;
 
   /** The four characteristics, in sheet order. Each one is 1..5 and has as many traits as its value. */
   const STATS = [
@@ -38,15 +41,15 @@
   const GRADE_RULES = {
     Genin: {
       statPoints: 8, artPoints: 12, artMax: 6, pa: 6, chakra: 20, vitality: 5,
-      affinity: 1, second: null, weak: -2, other: -1, equipDice: 1, equipSuccesses: 0,
+      affinity: 1, second: null, weak: -2, other: -1, equipDice: CAPS.Genin.dice, equipSuccesses: CAPS.Genin.successes,
     },
     "Chûnin": {
       statPoints: 12, artPoints: 24, artMax: 9, pa: 18, chakra: 30, vitality: 10,
-      affinity: 2, second: 0, weak: -2, other: -1, equipDice: 2, equipSuccesses: 0,
+      affinity: 2, second: 0, weak: -2, other: -1, equipDice: CAPS["Chûnin"].dice, equipSuccesses: CAPS["Chûnin"].successes,
     },
     "Jônin": {
       statPoints: 16, artPoints: 48, artMax: 12, pa: 30, chakra: 40, vitality: 15,
-      affinity: 3, second: 1, weak: -2, other: -1, equipDice: 3, equipSuccesses: 1,
+      affinity: 3, second: 1, weak: -2, other: -1, equipDice: CAPS["Jônin"].dice, equipSuccesses: CAPS["Jônin"].successes,
     },
   };
 
@@ -66,20 +69,16 @@
   const MAX_POSITIVE_ELEMENTS = 3;
 
   /** Element roles chosen at creation. "second" only exists from Chûnin up. */
-  const ELEMENT_ROLES = [
-    { key: "affinity", label: "Affinité" },
-    { key: "second", label: "Seconde affinité" },
-    { key: "weak", label: "Élément faible" },
-  ];
+  const ELEMENT_ROLES = [{ key: "affinity" }, { key: "second" }, { key: "weak" }];
 
   /** Technique ranks and their chakra cost (p. 42). */
   const TECHNIQUE_RANKS = [
-    { key: "E", cost: 1 },
-    { key: "D", cost: 2 },
-    { key: "C", cost: 3 },
-    { key: "B", cost: 4 },
-    { key: "A", cost: 5 },
-    { key: "S", cost: 6 },
+    { key: "E", cost: App.rules.RANK_CHAKRA.E },
+    { key: "D", cost: App.rules.RANK_CHAKRA.D },
+    { key: "C", cost: App.rules.RANK_CHAKRA.C },
+    { key: "B", cost: App.rules.RANK_CHAKRA.B },
+    { key: "A", cost: App.rules.RANK_CHAKRA.A },
+    { key: "S", cost: App.rules.RANK_CHAKRA.S },
   ];
 
   /**
@@ -88,12 +87,12 @@
    * Learning a technique (Débutant) costs NEW_TECHNIQUE_COST; D -> S totals 9 PA.
    */
   const MASTERY_LEVELS = [
-    { key: "D", label: "Débutant", dice: -2, successes: 0, cost: 0 },
-    { key: "C", label: "Connue", dice: -1, successes: 0, cost: 1 },
-    { key: "A", label: "Acquise", dice: 0, successes: 0, cost: 1 },
-    { key: "M", label: "Maîtrisée", dice: 0, successes: 1, cost: 2 },
-    { key: "P", label: "Perfectionnée", dice: 0, successes: 2, cost: 2 },
-    { key: "S", label: "Sublimée", dice: 0, successes: 3, cost: 2 },
+    { key: "D", ...MASTERY.D, cost: 0 },
+    { key: "C", ...MASTERY.C, cost: 1 },
+    { key: "A", ...MASTERY.A, cost: 1 },
+    { key: "M", ...MASTERY.M, cost: 2 },
+    { key: "P", ...MASTERY.P, cost: 2 },
+    { key: "S", ...MASTERY.S, cost: 2 },
   ];
   const NEW_TECHNIQUE_COST = 1;
 
@@ -254,8 +253,6 @@
   ];
   /** A group of figurants: 1 D10 per individual acting, "dans la limite du bon sens" (p. 109). */
   const FIGURANTS_DEFAULT_COUNT = 10;
-  /** A specialist figurant can have up to 5D10 in their domain (p. 109). */
-  const FIGURANT_SPECIALIST_MAX_DICE = 5;
 
   App.ninjaRules = {
     STATS,
@@ -289,6 +286,5 @@
     NPC_KINDS,
     NPC_TIERS,
     FIGURANTS_DEFAULT_COUNT,
-    FIGURANT_SPECIALIST_MAX_DICE,
   };
 })();

@@ -1,7 +1,7 @@
 /**
  * Missions & payroll view: log a mission's payout breakdown and credit it to one
  * or more profiles, a manual GM balance adjustment form, and a GM-only mission
- * journal (downloadable as CSV) — this page is the GM's own record, not shown to players.
+ * journal — this page is the GM's own record, not shown to players.
  * Plain script: attaches its API to the shared App namespace as App.missionsView.
  * Depends on App.missions, App.state, App.economy, App.format, App.dom.
  */
@@ -10,13 +10,13 @@
   "use strict";
   window.App = window.App || {};
 
-  const { MISSION_RANKS, getMissionRank, DEFAULT_PARTY_SIZE, VILLAGE_CUT_RATE, LEADER_SHARE_MULTIPLIER } = App.missions;
+  const { MISSION_RANKS, getMissionRank } = App.missions;
   const { getProfiles, getMissionLog, subscribe } = App.state;
   const { computeMissionPayout, creditMissionPayout, adjustBalance } = App.economy;
-  const { formatRyo, formatDateTime, csvEscape, initialOf } = App.format;
+  const { formatRyo, formatDateTime, initialOf } = App.format;
   const { h, clearElement, rerenderKeepingScroll } = App.dom;
 
-  /** How many recent mission-log entries to show inline; the CSV export always has everything. */
+  /** How many recent mission-log entries to show inline. */
   const MISSION_LOG_PREVIEW_SIZE = 10;
 
   /**
@@ -28,9 +28,6 @@
     const formState = {
       rank: "D",
       totalReward: getMissionRank("D").defaultReward,
-      partySize: DEFAULT_PARTY_SIZE,
-      leaderBonus: false,
-      leaderProfileId: null,
       selectedProfileIds: [],
     };
 
@@ -50,16 +47,13 @@
       }
 
       formState.selectedProfileIds = formState.selectedProfileIds.filter((id) => profiles.some((p) => p.id === id));
-      if (formState.leaderProfileId && !formState.selectedProfileIds.includes(formState.leaderProfileId)) {
-        formState.leaderProfileId = null;
-      }
 
       container.append(buildMissionCard(profiles), buildAdjustmentCard(profiles), buildMissionLogCard());
     }
 
     /**
      * Build the "log a mission" card. Uses small internal render "slots" instead of
-     * a full rebuild so typing in the reward/party-size fields keeps focus.
+     * a full rebuild so typing in the reward field keeps focus.
      */
     function buildMissionCard(profiles) {
       // Rank picker: one stamp per rank, as native radio buttons (arrow keys work).
@@ -85,10 +79,7 @@
       const rewardInput = h("input", { type: "number", id: "mission-reward", min: "0", value: formState.totalReward });
       const rewardHint = h("span", { class: "field-hint" }, rewardHintText(formState.rank));
 
-      const partySizeInput = h("input", { type: "number", id: "mission-party-size", min: "1", value: formState.partySize });
-      const leaderCheckbox = h("input", { type: "checkbox", id: "mission-leader-bonus", checked: formState.leaderBonus });
 
-      const leaderSelectSlot = h("div", {});
       const breakdownSlot = h("div", { class: "stack" });
       const profilesSlot = h("div", { class: "participant-grid" });
 
@@ -106,9 +97,7 @@
                 formState.selectedProfileIds = [...formState.selectedProfileIds, profile.id];
               } else {
                 formState.selectedProfileIds = formState.selectedProfileIds.filter((id) => id !== profile.id);
-                if (formState.leaderProfileId === profile.id) formState.leaderProfileId = null;
               }
-              renderLeaderSelectSlot();
               renderBreakdownSlot();
             });
             return h("label", { class: "participant-chip" }, [
@@ -121,42 +110,17 @@
         );
       }
 
-      function renderLeaderSelectSlot() {
-        clearElement(leaderSelectSlot);
-        if (!formState.leaderBonus) return;
-        const candidates = formState.selectedProfileIds.map((id) => profiles.find((p) => p.id === id)).filter(Boolean);
-        const select = h(
-          "select",
-          { id: "mission-leader" },
-          [h("option", { value: "" }, "— Choisir le chef d'équipe —"), ...candidates.map((p) => h("option", { value: p.id }, p.name))],
-        );
-        select.value = formState.leaderProfileId ?? "";
-        select.addEventListener("change", () => {
-          formState.leaderProfileId = select.value || null;
-          renderBreakdownSlot();
-        });
-        leaderSelectSlot.append(h("div", { class: "field" }, [h("label", { for: "mission-leader" }, "Chef d'équipe"), select]));
-      }
-
       function renderBreakdownSlot() {
         clearElement(breakdownSlot);
-        const breakdown = computeMissionPayout({
-          rank: formState.rank,
-          totalReward: formState.totalReward,
-          partySize: formState.partySize,
-          leaderBonus: formState.leaderBonus,
-        });
+        const count = formState.selectedProfileIds.length;
+        const breakdown = computeMissionPayout({ totalReward: formState.totalReward, partySize: count });
 
-        // [label, value, row modifier]: "cut" = money leaving, "total" = what each ninja gets.
+        // [label, value, row modifier]: "total" = what each ninja gets.
         const rows = [
-          ["Total brut", formatRyo(breakdown.gross)],
-          [`Part du village (${Math.round(VILLAGE_CUT_RATE * 100)} %)`, `− ${formatRyo(breakdown.villageCut)}`, "cut"],
-          ["Net à répartir", formatRyo(breakdown.net)],
-          ["Part par ninja", formatRyo(breakdown.shareEach), "total"],
+          ["Récompense", formatRyo(breakdown.gross)],
+          ["Ninjas participants", String(count)],
+          ["Part par ninja", count ? formatRyo(breakdown.shareEach) : "—", "total"],
         ];
-        if (breakdown.leaderBonus) {
-          rows.push([`Part du chef d'équipe (×${LEADER_SHARE_MULTIPLIER})`, formatRyo(breakdown.leaderShare), "total"]);
-        }
 
         const creditButton = h("button", { class: "btn btn--primary", type: "button" }, "Créditer les profils sélectionnés");
         creditButton.addEventListener("click", () => {
@@ -164,11 +128,7 @@
             window.alert("Sélectionnez au moins un profil participant.");
             return;
           }
-          if (formState.leaderBonus && !formState.leaderProfileId) {
-            window.alert("Choisissez le chef d'équipe.");
-            return;
-          }
-          const result = creditMissionPayout(formState.selectedProfileIds, breakdown, formState.rank, formState.leaderProfileId);
+          const result = creditMissionPayout(formState.selectedProfileIds, breakdown, formState.rank);
           window.alert(result.ok ? "Paie créditée avec succès." : result.message);
         });
 
@@ -198,29 +158,14 @@
         formState.totalReward = Number(rewardInput.value) || 0;
         renderBreakdownSlot();
       });
-      partySizeInput.addEventListener("input", () => {
-        formState.partySize = Math.max(1, Math.floor(Number(partySizeInput.value) || 1));
-        renderBreakdownSlot();
-      });
-      leaderCheckbox.addEventListener("change", () => {
-        formState.leaderBonus = leaderCheckbox.checked;
-        renderLeaderSelectSlot();
-        renderBreakdownSlot();
-      });
 
       renderProfilesSlot();
-      renderLeaderSelectSlot();
       renderBreakdownSlot();
 
       return h("div", { class: "card card--ink stack" }, [
         h("h2", {}, "Enregistrer une mission"),
         h("fieldset", { class: "field" }, [h("legend", {}, "Rang de la mission"), rankPicker]),
-        h("div", { class: "form-grid" }, [
-          h("div", { class: "field" }, [h("label", { for: "mission-reward" }, "Récompense totale (Ryo)"), rewardInput, rewardHint]),
-          h("div", { class: "field" }, [h("label", { for: "mission-party-size" }, "Nombre de ninjas"), partySizeInput]),
-        ]),
-        h("label", { class: "checkbox-field" }, [leaderCheckbox, "Le chef d'équipe touche 1,5 part"]),
-        leaderSelectSlot,
+        h("div", { class: "field" }, [h("label", { for: "mission-reward" }, "Récompense totale (Ryo)"), rewardInput, rewardHint]),
         h("hr", { class: "divider" }),
         h("h3", {}, "Répartition"),
         breakdownSlot,
@@ -264,14 +209,11 @@
 
     /**
      * Build the GM-only mission journal card: a compact preview of the most recent
-     * logged missions, plus a button to download the complete journal as CSV. This is
+     * logged missions. This is
      * deliberately not shown anywhere on the player-facing profile view.
      */
     function buildMissionLogCard() {
       const missionLog = getMissionLog();
-
-      const downloadButton = h("button", { class: "btn btn--ghost btn--sm", type: "button" }, "Télécharger le journal complet (CSV)");
-      downloadButton.addEventListener("click", () => downloadMissionLogCsv(missionLog));
 
       if (!missionLog.length) {
         return h("div", { class: "card card--ink stack" }, [
@@ -292,7 +234,7 @@
       );
 
       return h("div", { class: "card card--ink stack" }, [
-        h("div", { class: "row row--between" }, [h("h2", {}, "Journal des missions (conteur)"), downloadButton]),
+        h("h2", {}, "Journal des missions (conteur)"),
         h(
           "p",
           { class: "text-faint" },
@@ -304,7 +246,7 @@
           h(
             "thead",
             {},
-            h("tr", {}, [h("th", {}, "Date"), h("th", {}, "Rang"), h("th", {}, "Total brut"), h("th", {}, "Nb."), h("th", {}, "Participants")]),
+            h("tr", {}, [h("th", {}, "Date"), h("th", {}, "Rang"), h("th", {}, "Récompense"), h("th", {}, "Nb."), h("th", {}, "Participants")]),
           ),
           h("tbody", {}, rows),
         ]),
@@ -340,45 +282,6 @@
     if (rank === "Libre") return "Montant libre, à définir selon la mission (événement, prime, à-côté...).";
     const info = getMissionRank(rank);
     return `Fourchette usuelle : ${formatRyo(info.min)} – ${info.max ? formatRyo(info.max) : "sans limite"}`;
-  }
-
-  /**
-   * Build the complete GM mission journal as CSV text (French column headers, newest
-   * first). UTF-8 with CRLF line endings, same convention as the transaction history export.
-   * @param {object[]} missionLog
-   * @returns {string}
-   */
-  function buildMissionLogCsv(missionLog) {
-    const header = ["Date", "Rang", "Total brut", "Part du village", "Net réparti", "Participants", "Chef d'équipe", "Part chef", "Part par membre"];
-    const rows = missionLog.map((entry) => [
-      formatDateTime(entry.timestamp),
-      entry.rank,
-      entry.gross,
-      entry.villageCut,
-      entry.net,
-      entry.participantNames.join("; "),
-      entry.leaderName ?? "",
-      entry.leaderShare ?? "",
-      entry.shareEach,
-    ]);
-    return [header, ...rows].map((row) => row.map(csvEscape).join(",")).join("\r\n");
-  }
-
-  /**
-   * Trigger a browser download of the complete GM mission journal as a CSV file.
-   * @param {object[]} missionLog
-   * @returns {void}
-   */
-  function downloadMissionLogCsv(missionLog) {
-    // Leading BOM so Excel opens the accented French text as UTF-8 instead of guessing ANSI.
-    const BOM = String.fromCharCode(0xfeff);
-    const blob = new Blob([BOM + buildMissionLogCsv(missionLog)], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = h("a", { href: url, download: "boutique-shinobi-journal-missions.csv" });
-    document.body.append(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
   }
 
   App.missionsView = { renderMissionsView };

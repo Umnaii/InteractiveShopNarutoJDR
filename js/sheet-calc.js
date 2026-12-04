@@ -4,7 +4,7 @@
  * initiative piles. Pure functions only: nothing here reads App.state or touches the DOM,
  * so js/sheet.js (mutations) and the views can both rely on the same rules.
  * Plain script: attaches its API to the shared App namespace as App.sheetCalc.
- * Depends on App.ninjaRules, App.items (must be loaded first).
+ * Depends on App.ninjaRules, App.rules, App.items (must be loaded first).
  *
  * @typedef {Object} Technique
  * @property {string} id
@@ -238,6 +238,9 @@
     };
   }
 
+  /** A stored roll keeps at most this many automatic-success lines. */
+  const ROLL_AUTO_PARTS_MAX = 10;
+
   function normalizeRoll(raw) {
     const dice = Array.isArray(raw.dice)
       ? raw.dice.filter(isObject).map((die) => ({ value: clampInt(die.value, 1, 10, 1), rerolled: Boolean(die.rerolled) }))
@@ -248,6 +251,14 @@
       label: cleanString(raw.label, 160),
       dice,
       auto: clampInt(raw.auto, -999, 999, 0),
+      // Detail of the automatic successes ("" labels dropped); [] on rolls saved before it existed.
+      autoParts: Array.isArray(raw.autoParts)
+        ? raw.autoParts
+            .filter(isObject)
+            .slice(0, ROLL_AUTO_PARTS_MAX)
+            .map((part) => ({ label: cleanString(part.label, 120), value: clampInt(part.value, -999, 999, 0) }))
+            .filter((part) => part.label)
+        : [],
       total: clampInt(raw.total, -999, 999, 0),
     };
   }
@@ -356,7 +367,7 @@
    * the counters stay right even after switching back to creation mode.
    * @param {object} sheet
    * @param {string} grade
-   * @returns {{stats: {spent: number, total: number, remaining: number}, arts: {spent: number, total: number, remaining: number, max: number}, pa: {spent: number, total: number, remaining: number}, aspects: {filled: number, max: number, toStart: number}}}
+   * @returns {{stats: {total: number, remaining: number}, arts: {total: number, remaining: number, max: number}, pa: {total: number, remaining: number}, aspects: {filled: number, max: number, toStart: number}}}
    */
   function creationBudget(sheet, grade) {
     const rules = gradeRules(grade);
@@ -376,9 +387,9 @@
     const filled = sum(Object.values(sheet.aspects).map((pair) => pair.filter((text) => text.trim()).length));
 
     return {
-      stats: { spent: statsSpent, total: rules.statPoints, remaining: rules.statPoints - statsSpent },
-      arts: { spent: artsSpent, total: rules.artPoints, remaining: rules.artPoints - artsSpent, max: rules.artMax },
-      pa: { spent: paSpent, total: rules.pa, remaining: rules.pa - paSpent },
+      stats: { total: rules.statPoints, remaining: rules.statPoints - statsSpent },
+      arts: { total: rules.artPoints, remaining: rules.artPoints - artsSpent, max: rules.artMax },
+      pa: { total: rules.pa, remaining: rules.pa - paSpent },
       aspects: { filled, max: R.ASPECT_CATEGORIES.length * R.ASPECTS_PER_CATEGORY, toStart: R.ASPECTS_TO_START },
     };
   }
@@ -668,19 +679,19 @@
    * weapon replaces the cap: its own bonus counts and nothing else is added.
    * @param {{name: string, dice: number, successes: number, legendary: boolean}[]} items
    * @param {string} grade
-   * @returns {{dice: number, successes: number, rawDice: number, rawSuccesses: number, capped: boolean, legendary: string|null}}
+   * @returns {{dice: number, successes: number, capped: boolean, legendary: string|null}}
    */
   function equipmentBonus(items, grade) {
     const legendary = items.find((item) => item.legendary);
     const rawDice = items.reduce((total, item) => total + item.dice, 0);
     const rawSuccesses = items.reduce((total, item) => total + item.successes, 0);
     if (legendary) {
-      return { dice: legendary.dice, successes: legendary.successes, rawDice, rawSuccesses, capped: false, legendary: legendary.name };
+      return { dice: legendary.dice, successes: legendary.successes, capped: false, legendary: legendary.name };
     }
     const rules = gradeRules(grade);
     const dice = Math.min(rawDice, rules.equipDice);
     const successes = Math.min(rawSuccesses, rules.equipSuccesses);
-    return { dice, successes, rawDice, rawSuccesses, capped: dice < rawDice || successes < rawSuccesses, legendary: null };
+    return { dice, successes, capped: dice < rawDice || successes < rawSuccesses, legendary: null };
   }
 
   // --- Dice ---
@@ -705,10 +716,8 @@
    * @returns {number}
    */
   function dieSuccesses(value, ignoreFours) {
-    if (value === 10) return 2;
-    if (value >= 5) return 1;
-    if (value === 4) return ignoreFours ? 0 : -1;
-    return 0;
+    const successes = App.rules.DIE_SUCCESSES[value] ?? 0;
+    return ignoreFours && successes < 0 ? 0 : successes;
   }
 
   /** @returns {"crit"|"success"|"cancel"|"fail"} Color family of a die. */
@@ -772,7 +781,7 @@
    * @param {number[]} piles
    * @param {number} total
    * @param {number} maxPiles
-   * @returns {{ok: boolean, errors: string[], sum: number}}
+   * @returns {{ok: boolean, errors: string[]}}
    */
   function validatePiles(piles, total, maxPiles) {
     const errors = [];
@@ -787,7 +796,7 @@
     if (maxPiles > 0 && piles.length > maxPiles) {
       errors.push(`${piles.length} tas, mais seulement ${maxPiles} action${maxPiles > 1 ? "s" : ""} possible${maxPiles > 1 ? "s" : ""} (énergie vitale actuelle).`);
     }
-    return { ok: errors.length === 0 && piles.length > 0, errors, sum };
+    return { ok: errors.length === 0 && piles.length > 0, errors };
   }
 
   /**
@@ -811,7 +820,6 @@
     STAT_KEYS,
     ART_KEYS,
     ELEMENT_KEYS,
-    ASPECT_KEYS,
     KG_NATURE_KEYS,
     generateSheetId,
     gradeRules,
@@ -822,7 +830,6 @@
     elementLabel,
     masteryIndex,
     masteryLevel,
-    rankCost,
     masteryCostFromStart,
     createTechnique,
     createDefaultSheet,
@@ -831,13 +838,11 @@
     creationBudget,
     creationWarnings,
     countPositiveElements,
-    natureLevel,
     elementValue,
     natureStatus,
     natureEffect,
     techniqueElementOptions,
     techniqueInfo,
-    spentTotal,
     experienceSummary,
     statUpgrade,
     artUpgrade,
@@ -850,7 +855,6 @@
     equipmentList,
     equipmentBonus,
     rollD10,
-    dieSuccesses,
     dieKind,
     countSuccesses,
     qualityFor,

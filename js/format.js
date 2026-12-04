@@ -14,7 +14,6 @@
   const TYPE_LABELS = {
     consommable: "Consommable",
     permanent: "Permanent",
-    restreint: "Restreint (conteur)",
     intrigue: "Objet d'intrigue",
   };
 
@@ -73,7 +72,7 @@
 
   /**
    * French label for an item type.
-   * @param {"consommable"|"permanent"|"restreint"|"intrigue"} type
+   * @param {"consommable"|"permanent"|"intrigue"} type
    * @returns {string}
    */
   function typeLabel(type) {
@@ -87,18 +86,6 @@
    */
   function transactionKindLabel(kind) {
     return TRANSACTION_KIND_LABELS[kind] ?? kind;
-  }
-
-  /**
-   * Escape a single value for inclusion as one CSV field: wraps it in quotes (doubling
-   * any inner quotes) whenever it contains a comma, quote or newline. Shared by every
-   * CSV export in the app (transaction history, mission journal, ...).
-   * @param {*} value
-   * @returns {string}
-   */
-  function csvEscape(value) {
-    const text = String(value ?? "");
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   }
 
   /** @returns {string[]} The three playable ranks, in ascending order. */
@@ -136,6 +123,26 @@
     return first ? first.toLocaleUpperCase("fr-FR") : "?";
   }
 
+  /**
+   * A bonus or modifier with its sign: 2 -> "+2", -1 -> "−1", 0 -> "0".
+   * @param {number} value
+   * @returns {string}
+   */
+  function signed(value) {
+    return value > 0 ? `+${value}` : value < 0 ? `−${Math.abs(value)}` : "0";
+  }
+
+  /**
+   * A count with the matching French word, e.g. plural(3, "dé", "dés") -> "3 dés".
+   * @param {number} count
+   * @param {string} singular
+   * @param {string} pluralForm
+   * @returns {string}
+   */
+  function plural(count, singular, pluralForm) {
+    return `${count} ${Math.abs(count) > 1 ? pluralForm : singular}`;
+  }
+
   App.format = {
     formatRyo,
     formatSignedRyo,
@@ -145,7 +152,8 @@
     transactionKindLabel,
     getRankOptions,
     formatDateTime,
-    csvEscape,
     initialOf,
+    signed,
+    plural,
   };
 })();

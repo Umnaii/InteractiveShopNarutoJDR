@@ -110,20 +110,22 @@
 
   /**
    * Let the user choose a .json file and hand over its text (nothing happens on cancel).
-   * @param {(text: string) => void} onText
+   * @param {(text: string|string[]) => void} onText
+   * @param {{multiple?: boolean}} [options] - `multiple`: several files, handed over as an array
    * @returns {void}
    */
-  function pickJsonFile(onText) {
-    const fileInput = h("input", { type: "file", accept: "application/json,.json", class: "visually-hidden", "aria-hidden": "true", tabindex: "-1" });
+  function pickJsonFile(onText, { multiple = false } = {}) {
+    const fileInput = h("input", { type: "file", accept: "application/json,.json", multiple, class: "visually-hidden", "aria-hidden": "true", tabindex: "-1" });
     // Kept in the document while the picker is open: some mobile browsers ignore a
     // click() on a detached file input.
     document.body.append(fileInput);
     fileInput.addEventListener("cancel", () => fileInput.remove());
     fileInput.addEventListener("change", async () => {
-      const file = fileInput.files[0];
+      const files = [...fileInput.files];
       fileInput.remove();
-      if (!file) return;
-      onText(await file.text());
+      if (!files.length) return;
+      const texts = await Promise.all(files.map((file) => file.text()));
+      onText(multiple ? texts : texts[0]);
     });
     fileInput.click();
   }

@@ -13,11 +13,9 @@
  * @property {string} name - French display name.
  * @property {string} category - Single letter "A".."G", matches CATEGORY_LABELS.
  * @property {number} rarity - Integer 1..5 (star count).
- * @property {number|{min:number,max:number}|null} price - Ryo price, a range, or null when hors-commerce/non vendu.
+ * @property {number} price - Ryo price of one unit.
  * @property {string} priceLabel - Raw French price string, exactly as shown to players.
- * @property {{quantity:number,price:number}} [bulk] - Optional bulk-pack discount. Applied
- *   automatically by economy.js when the purchased quantity reaches `quantity`.
- * @property {"consommable"|"permanent"|"restreint"|"intrigue"} type
+ * @property {"consommable"|"permanent"|"intrigue"} type
  * @property {string} usage - French conditions of use.
  * @property {string} effect - French mechanical effect text.
  * @property {{stat: string, dice: number, successes: number, legendary: boolean}} [bonus] - Structured
@@ -26,7 +24,6 @@
  * @property {string} [variantOf] - Set on a weapon that is only another look of an existing one
  *   (roleplay): the id of that weapon, whose rarity, price and bonus it copies.
  * @property {boolean} purchasable - False for items that can't be bought (legendary weapons).
- * @property {boolean} gmOnly - True for items only the GM should see.
  */
 
 (function () {
@@ -75,7 +72,6 @@
       effect,
       bonus: { stat: CATEGORY_STATS[category], dice, successes, legendary: false },
       purchasable: true,
-      gmOnly: false,
     };
   }
 
@@ -205,7 +201,6 @@
       usage: "Jet sans art ninja. Les munitions se comptent.",
       effect: "Jet avec la seule caractéristique Combat. Aucun bonus.",
       purchasable: true,
-      gmOnly: false,
     },
     {
       id: "pack-shuriken",
@@ -218,7 +213,6 @@
       usage: "Jet sans art ninja. Les munitions se comptent.",
       effect: "Jet avec la seule caractéristique Combat. Aucun bonus.",
       purchasable: true,
-      gmOnly: false,
     },
 
     // F. Parchemins et informations
@@ -233,7 +227,6 @@
       usage: "Usage unique.",
       effect: "Débloque une technique de niveau de base.",
       purchasable: true,
-      gmOnly: false,
     },
     {
       id: "informateur-fiable",
@@ -246,7 +239,6 @@
       usage: "Usage unique.",
       effect: "Une information fiable sur une cible ou un lieu.",
       purchasable: true,
-      gmOnly: false,
     },
     {
       id: "parchemin-technique-intermediaire",
@@ -259,7 +251,6 @@
       usage: "Usage unique.",
       effect: "Débloque une technique de niveau intermédiaire.",
       purchasable: true,
-      gmOnly: false,
     },
     {
       id: "grande-information",
@@ -272,7 +263,6 @@
       usage: "Usage unique.",
       effect: "Une information majeure (cache d'un ennemi, plan d'un village).",
       purchasable: true,
-      gmOnly: false,
     },
     {
       id: "parchemin-technique-avancee",
@@ -285,7 +275,6 @@
       usage: "Usage unique.",
       effect: "Débloque une technique de niveau avancé.",
       purchasable: true,
-      gmOnly: false,
     },
 
     // G. Armes légendaires (ne s'achètent pas : butin, don d'un village, vol)
@@ -308,7 +297,6 @@
       effect: `+3 dés et +2 succès en ${stat}. Remplace le plafond du rang : aucun autre objet ne s'ajoute en ${stat}.`,
       bonus: { stat: stat.toLowerCase(), dice: 3, successes: 2, legendary: true },
       purchasable: false,
-      gmOnly: false,
     })),
   ];
 
