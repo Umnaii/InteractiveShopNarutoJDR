@@ -677,6 +677,16 @@
         restricted.length
           ? notice("warning", `${restricted.map((key) => C.artDef(key).label).join(" et ")} : réservé aux Chûnin et plus, sauf exception accordée par le conteur. (Avertissement seulement.)`)
           : null,
+        h("div", { class: "sheet-subhead" }, [
+          h("h3", {}, h("label", { for: "id-note" }, "Note")),
+          h("p", { class: "field-hint" }, "Texte libre. À l'impression, il sort sur une page à part."),
+        ]),
+        h("div", { class: "field" }, [
+          textField(
+            { value: sheet.identity.note, focusKey: "id-note", multiline: true, commit: (value) => S.setIdentityField(profile.id, "note", value) },
+            { id: "id-note", rows: 8, maxlength: 5000 },
+          ),
+        ]),
       ]);
     }
 
@@ -896,6 +906,33 @@
       });
     }
 
+    /** ↑ / ↓ button that moves a technique in the list. */
+    function moveButton(ctx, technique, delta) {
+      const { profile, sheet } = ctx;
+      const target = sheet.techniques.indexOf(technique) + delta;
+      const key = (direction) => `tech-move-${direction}-${technique.id}`;
+      const direction = delta < 0 ? "up" : "down";
+      const label = `${delta < 0 ? "Monter" : "Descendre"} ${technique.name || "la technique"}`;
+      return h(
+        "button",
+        {
+          class: "btn btn--sm technique__move",
+          type: "button",
+          "data-focus-key": key(direction),
+          disabled: target < 0 || target >= sheet.techniques.length,
+          "aria-label": label,
+          title: label,
+          onClick: () => {
+            report(S.moveTechnique(profile.id, technique.id, delta));
+            // Reached the top or bottom: keep the focus on the row, on the other arrow.
+            const moved = container.querySelector(`[data-focus-key="${key(direction)}"]`);
+            if (moved?.disabled) container.querySelector(`[data-focus-key="${key(delta < 0 ? "down" : "up")}"]`)?.focus({ preventScroll: true });
+          },
+        },
+        delta < 0 ? "↑" : "↓",
+      );
+    }
+
     function buildTechniqueRow(ctx, technique) {
       const { profile, sheet, isCreation } = ctx;
       const info = C.techniqueInfo(sheet, technique);
@@ -970,6 +1007,8 @@
                 `Maîtrise → ${C.masteryLevel(upgrade.target).label} (${upgrade.cost} PA)`,
               )
             : null,
+          moveButton(ctx, technique, -1),
+          moveButton(ctx, technique, 1),
           h("button", { class: "btn btn--sm btn--ghost", type: "button", "data-focus-key": `tech-del-${technique.id}`, onClick: () => confirmRemoveTechnique(profile, technique) }, "Supprimer"),
           blockedReason ? h("span", { class: "technique__blocked" }, blockedReason) : null,
         ]),

@@ -19,6 +19,8 @@
   const terrainByKey = (key) => TERRAIN_BY_KEY.get(key) ?? R.TERRAINS[0];
   const levelAt = (map, x, y) => Number(map.levels[y]?.[x]) || 0;
 
+  const hasCrates = (map, x, y) => map.crates[y]?.[x] === "1";
+
   // --- Buildings: two places on one cell, the roof and the inside ---
 
   const INTERIOR_BY_CHAR = new Map(R.INTERIORS.map((item) => [item.char, item]));
@@ -154,5 +156,5 @@
     return true;
   }
 
-  App.grid = { cellKey, inBounds, terrainAt, terrainByKey, levelAt, interiorAt, interiorByKey, isBuilding, hasBuilding, spot, inView, roomAt, roomsFrom, explore, isExplored, litCells, mayEnter, wallAt, isBlocking, distance, adjacent, meters, bandFor, lineOfSight };
+  App.grid = { cellKey, inBounds, terrainAt, terrainByKey, levelAt, hasCrates, interiorAt, interiorByKey, isBuilding, hasBuilding, spot, inView, roomAt, roomsFrom, explore, isExplored, litCells, mayEnter, wallAt, isBlocking, distance, adjacent, meters, bandFor, lineOfSight };
 })();

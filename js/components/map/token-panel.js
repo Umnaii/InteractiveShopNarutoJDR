@@ -13,7 +13,7 @@
 
   const { h } = App.dom;
   const C = App.combat;
-  const { button, check, field, select, sideLabel, avatar } = App.mapWidgets;
+  const { button, check, field, select, sideLabel, avatar, smoke } = App.mapWidgets;
 
   const SIDES = [
     { value: "ally", label: "Allié (bleu)" },
@@ -31,10 +31,11 @@
     return queueEnemies(parsed.name, parsed.enemies, { ui, say });
   }
 
-  function queueEnemies(groupName, enemies, { ui, say }) {
+  /** `linked`: the enemies are those of the "Ennemis" page, whose sheet each pawn keeps. */
+  function queueEnemies(groupName, enemies, { ui, say }, linked = false) {
     if (!enemies.length) return say(`Le groupe « ${groupName} » est vide.`);
     ui.selectedId = null;
-    ui.placing = { queue: enemies.map((enemy) => ({ name: enemy.name, side: "enemy" })) };
+    ui.placing = { queue: enemies.map((enemy) => ({ name: enemy.name, side: "enemy", enemyId: linked ? enemy.id : "" })) };
     return say(`Groupe « ${groupName} » : clique une case pour chaque pion.`);
   }
 
@@ -102,7 +103,7 @@
             { class: "map-row" },
             list.map((group) => {
               const members = App.enemies.enemiesInGroup(group.id);
-              return button(`👥 ${group.name} (${members.length})`, () => queueEnemies(group.name, members, { ui, say }), { key: `group-${group.id}`, disabled: !members.length });
+              return button(`👥 ${group.name} (${members.length})`, () => queueEnemies(group.name, members, { ui, say }, true), { key: `group-${group.id}`, disabled: !members.length });
             }),
           )
         : h("p", { class: "field-hint" }, ["Aucun groupe : crées-en sur la ", h("a", { href: "#/enemies" }, "page Ennemis"), "."]),
@@ -145,14 +146,47 @@
     ]);
   }
 
+  /** The selected pawn's substitution log: put it down, jump to it (used up), or take it away. */
+  function substitution(token, { ui, refresh, say }) {
+    const aiming = ui.decoyFor === token.id;
+    const aim = () => {
+      ui.decoyFor = aiming ? null : token.id;
+      ui.message = "";
+      refresh();
+    };
+    const swap = () => {
+      if (!C.substitute(token.id)) return say("La place est prise ou infranchissable.");
+      // The view follows the pawn.
+      ui.indoors = token.decoy.inside;
+      refresh();
+      return smoke(token.id, "Kawarimi !");
+    };
+    return h("div", {}, [
+      h("div", { class: "map-row" }, [
+        button(aiming ? "Annuler la pose" : token.decoy ? "🪵 Déplacer la bûche" : "🪵 Poser une substitution", aim, { key: "pawn-decoy", pressed: aiming }),
+        token.decoy ? button("💨 Se substituer", swap, { primary: true, disabled: token.out, key: "pawn-swap" }) : null,
+        token.decoy ? button("Retirer la bûche", () => C.setDecoy(token.id, null), { ghost: true, key: "pawn-decoy-remove" }) : null,
+      ]),
+      aiming ? h("p", { class: "notice notice--warning", role: "status" }, "Clique la case où poser la bûche.") : null,
+    ]);
+  }
+
   /** @param {{map: object, ui: object, refresh: () => void, say: (message: string) => void}} context */
   function render({ map, ui, refresh, say }) {
     if (ui.multi) return several({ map, ui, refresh });
     const name = h("input", { type: "text", value: ui.draft.name, maxlength: 60, placeholder: "ex. Bandit", "data-focus-key": "pawn-name" });
     name.addEventListener("input", () => (ui.draft.name = name.value));
+    // While placing, the hint follows the form.
+    name.addEventListener("change", () => ui.placing === ui.draft && refresh());
+    const setSide = (side) => {
+      ui.draft.side = side;
+      if (ui.placing === ui.draft) refresh();
+    };
     // Stays on until "Terminé": no token is left selected, so a stray click moves nothing.
+    // The form itself is placed (not a copy): a name or side changed meanwhile applies to
+    // the next click on the grid.
     const add = () => {
-      ui.placing = ui.placing ? null : { ...ui.draft };
+      ui.placing = ui.placing ? null : ui.draft;
       ui.selectedId = null;
       ui.message = "";
       refresh();
@@ -169,8 +203,10 @@
         if (rename.value.trim()) C.update(token.id, { name: rename.value.trim() });
       });
       sheet = h("section", {}, [
-        h("h3", { class: "map-sheet__title" }, [avatar(token.name, token.side, token.out), h("span", {}, `${token.name} — ${sideLabel(token.side)}`)]),
+        h("h3", { class: "map-sheet__title" }, [avatar(token), h("span", {}, `${token.name} — ${sideLabel(token.side)}`)]),
         field("Nom", rename),
+        // Its stats and rolls then show in the bottom left corner.
+        App.mapEnemyCard.linkPicker(token, (enemyId) => C.update(token.id, { enemyId })),
         h("div", { class: "map-row" }, [
           check("Hors combat", token.out, (out) => C.update(token.id, { out }), "pawn-out"),
           check("Caché aux joueurs", token.hidden, (hidden) => C.update(token.id, { hidden }), "pawn-hidden"),
@@ -188,6 +224,28 @@
               { key: "pawn-floor" },
             )
           : null,
+        h("div", { class: "map-row" }, [
+          button(
+            "分 Créer un clone",
+            () => {
+              if (!C.cloneToken(token.id)) return say("Pas de place libre autour pour un clone.");
+              // The new pawn is the last one; the original stays selected.
+              return smoke(App.maps.getActive().combat.tokens.at(-1).id, "Bunshin !");
+            },
+            { key: "pawn-clone", disabled: token.out },
+          ),
+          token.cloneOf
+            ? button(
+                "💨 Dissiper le clone",
+                () => {
+                  smoke(token.id);
+                  C.dispel(token.id);
+                },
+                { key: "pawn-dispel" },
+              )
+            : null,
+        ]),
+        substitution(token, { ui, refresh, say }),
         button("Retirer de la carte", () => C.removeToken(token.id), { danger: true, key: "pawn-remove" }),
         h("p", { class: "field-hint" }, "Clique une case pour le déplacer. Reclique le pion pour le lâcher."),
       ]);
@@ -207,7 +265,7 @@
       ui.placing ? null : players({ map, ui, say }),
       ui.placing ? null : groups({ ui, say }),
       h("h3", {}, "Nouveau pion"),
-      h("div", { class: "map-row" }, [field("Nom", name), select("Camp", SIDES, ui.draft.side, (side) => (ui.draft.side = side), "pawn-new-side")]),
+      h("div", { class: "map-row" }, [field("Nom", name), select("Camp", SIDES, ui.draft.side, setSide, "pawn-new-side")]),
       h("div", { class: "map-row" }, [button(ui.placing ? "✔ Terminé" : "➕ Ajouter sur la carte", add, { primary: true, key: "pawn-add" })]),
       ui.placing ? h("p", { class: "notice notice--warning", role: "status" }, placingHint(ui.placing)) : null,
       picked || ui.placing ? null : sheet,

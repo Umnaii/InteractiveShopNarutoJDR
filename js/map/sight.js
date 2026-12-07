@@ -14,6 +14,7 @@
 
   /** Cover of the cell a token stands on. @returns {{dice: number, label: string}} */
   function coverOf(map, token) {
+    if (!token.inside && G.hasCrates(map, token.x, token.y)) return { dice: R.CRATES.coverDice, label: R.CRATES.label };
     const terrain = token.inside ? G.interiorAt(map, token.x, token.y) : G.terrainAt(map, token.x, token.y);
     return terrain.coverDice ? { dice: terrain.coverDice, label: terrain.label } : { dice: 0, label: "Aucun" };
   }

@@ -43,10 +43,14 @@ Pages, dans l'ordre de la navigation : **Fiche** (page d'accueil), **Inventaire*
   conteur, non visible des joueurs).
 - **Ennemis** (pour le conteur, règles p. 108-109) : un **jet libre** (n'importe quel nombre de
   D10 et de succès automatiques), et les PNJ de la séance sans fiche détaillée : **seconds
-  couteaux** (nom, D10, succès auto, énergie vitale ; le tableau « Valeur d'un PNJ », de Genin
+  couteaux** (nom, pools de dés, énergie vitale ; le tableau « Valeur d'un PNJ », de Genin
   lambda à Jônin très puissant, ne fait que proposer des valeurs modifiables) et **groupes de
   figurants** (1 point d'énergie vitale par figurant, 1 D10 par figurant qui agit). Chaque
-  carte lance ses dés, affiche le total, la qualité et l'aide apportée à un protagoniste ;
+  ennemi a un ou plusieurs **pools** nommés (Combat, Perception, Baratin…), chacun avec ses D10,
+  ses succès auto et son bouton « Lancer » (réglages sous « Modifier la fiche ») ; une **arme ou un équipement** ajoute son
+  bonus aux jets d'un pool, nommé à part dans le détail du résultat ; une **bibliothèque de techniques** (noms prêts classés par art ninja, affinité et rang, dont des techniques de bandits ; descriptions à écrire, oppositions,
+  tirage aléatoire) et une jauge de **chakra** activable par ennemi ; la carte
+  affiche le total, la qualité et l'aide apportée à un protagoniste ;
   « Dupliquer » pour plusieurs ennemis identiques, « Retirer les ennemis non rangés » en fin
   de combat. Les ennemis se rangent dans des **groupes** nommés (« Ranger dans » sur la carte
   ou à la création) : un groupe est replié par défaut, ses ennemis n'apparaissent qu'en
@@ -82,10 +86,12 @@ Une carte sur grille pour placer et déplacer les pions. Aucune règle n'est cal
 dé n'est lancé : cela se fait à la table ou depuis les fiches.
 
 1. **Créer une carte** (taille réglable), puis la dessiner au **Crayon** : maintenir le clic
-   et glisser pour tracer le décor (route, sable, eau, arbres, rochers, bâtiments), des murs
+   et glisser pour tracer le décor (route, sable, eau, arbres, rochers, bâtiments), des caisses, des murs
    (résistance au choix), du terrain difficile, du vide ou des hauteurs. Le fond est de
-   l'herbe. Les arbres donnent un couvert de +1, les rochers +3. La **Gomme** remet la case à
-   nu. Un trait s'annule d'un coup. Les pions ne se déplacent pas tant que le Crayon est
+   l'herbe. Les arbres donnent un couvert de +1, les rochers et les caisses (charrette, tas de
+   marchandises) +3. Les caisses se posent
+   par-dessus l'herbe, la route, le sable ou la boue, qui restent visibles. La **Gomme** retire une
+   chose à la fois (mur, puis caisses, puis décor, puis hauteur). Un trait s'annule d'un coup. Les pions ne se déplacent pas tant que le Crayon est
    ouvert. Les dessins sont dans `img/map/`.
    **Bâtiments** : au-dessus de la carte, « 🏯 Toits » ou « 🚪 Intérieurs ». Un pion posé sur
    un bâtiment va sur le toit ou à l'intérieur selon la vue choisie ; sa fiche permet aussi

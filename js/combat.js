@@ -42,7 +42,7 @@
     G.inBounds(map, x, y) && !G.isBlocking(map, x, y, inside) && !map.combat.tokens.some((other) => other.id !== id && !other.out && other.x === x && other.y === y && Boolean(other.inside) === inside);
 
   /** Add a token; a name already taken gets a number. @returns {string|null} Its id. */
-  function place({ name, side }, x, y, inside = false) {
+  function place({ name, side, enemyId = "" }, x, y, inside = false) {
     let id = null;
     const base = name.trim() || (side === "ally" ? "Allié" : "Ennemi");
     act(`Placer ${base}`, (map) => {
@@ -52,12 +52,12 @@
       for (let index = 2; names.has(unique); index += 1) unique = `${base} ${index}`;
       id = F.newId("token");
       // An enemy arrives masked: the players see it once the GM reveals it.
-      map.combat.tokens.push({ id, name: unique, side, x, y, inside, hidden: side === "enemy", out: false, piles: [] });
+      map.combat.tokens.push({ id, name: unique, side, x, y, inside, hidden: side === "enemy", enemyId, cloneOf: "", decoy: null, out: false, piles: [] });
     });
     return id;
   }
 
-  /** @param {{name?: string, side?: "ally"|"enemy", hidden?: boolean, out?: boolean}} patch */
+  /** @param {{name?: string, side?: "ally"|"enemy", hidden?: boolean, out?: boolean, enemyId?: string}} patch */
   const update = (id, patch) =>
     onToken("Modifier un pion", id, (token) => {
       Object.assign(token, patch);
@@ -89,11 +89,62 @@
   const isPlain = (map, { x, y, inside }) =>
     !G.wallAt(map, x, y, inside) && (inside ? ["floor", "tatami"].includes(G.interiorAt(map, x, y).key) : ["normal", "road", "sand"].includes(G.terrainAt(map, x, y).key));
 
+  /** Where a clone may appear: side by side first, then the diagonals. */
+  const BESIDE = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+
+  /** A cell one can stand on, whoever is on it: no wall or partition, no gap outdoors. */
+  const standable = (map, x, y, inside) => G.inBounds(map, x, y) && !G.isBlocking(map, x, y, inside) && (inside ? G.isBuilding(map, x, y) : !G.terrainAt(map, x, y).gap);
+
+  /** The pawn a clone of `source` would be, on a free cell beside it, or null. */
+  function cloneBeside(map, source) {
+    const { x, y, inside } = source;
+    const spot = BESIDE.map(([dx, dy]) => ({ x: x + dx, y: y + dy })).find(
+      // free() checks the bounds first: the rest only reads cells of the map.
+      (cell) => free(map, "", cell.x, cell.y, inside) && (inside ? G.isBuilding(map, cell.x, cell.y) : !G.terrainAt(map, cell.x, cell.y).gap),
+    );
+    if (!spot) return null;
+    const base = source.name.replace(/ \(clone(?: \d+)?\)$/, "");
+    const names = new Set(map.combat.tokens.map((token) => token.name));
+    let name = `${base} (clone)`;
+    for (let index = 2; names.has(name); index += 1) name = `${base} (clone ${index})`;
+    // No enemy sheet: wounding the clone must not wound the original.
+    return { ...source, ...spot, id: F.newId("token"), name, cloneOf: source.cloneOf || source.id, enemyId: source.side === "enemy" ? "none" : "", decoy: null, out: false, piles: [] };
+  }
+
   /** Each checks a map and returns how to change one, or null when it cannot be done. */
   const plans = {
     move: (id, x, y, inside = false) => (map) => {
       if (!map.combat.tokens.some((token) => token.id === id) || !free(map, id, x, y, inside)) return null;
       return (target) => target.combat.tokens.filter((token) => token.id === id).forEach((token) => Object.assign(token, { x, y, inside }));
+    },
+
+    /** Put down a character's substitution log (one each: a new one replaces it), or take it away (null). */
+    setDecoy: (id, spot) => (map) => {
+      const token = map.combat.tokens.find((entry) => entry.id === id);
+      if (!token || (spot ? !standable(map, spot.x, spot.y, spot.inside) : !token.decoy)) return null;
+      return (target) => target.combat.tokens.filter((entry) => entry.id === id).forEach((entry) => (entry.decoy = spot ? { x: spot.x, y: spot.y, inside: spot.inside } : null));
+    },
+
+    /** The character swaps places with their log, which is used up. */
+    substitute: (id) => (map) => {
+      const token = map.combat.tokens.find((entry) => entry.id === id);
+      if (!token?.decoy || token.out) return null;
+      const { x, y, inside } = token.decoy;
+      if (!standable(map, x, y, inside) || !free(map, id, x, y, inside)) return null;
+      return (target) => target.combat.tokens.filter((entry) => entry.id === id).forEach((entry) => Object.assign(entry, { x, y, inside, decoy: null }));
+    },
+
+    clone: (id) => (map) => {
+      const source = map.combat.tokens.find((token) => token.id === id);
+      const copy = source && cloneBeside(map, source);
+      if (!copy) return null;
+      return (target) => target.combat.tokens.push({ ...copy });
+    },
+
+    /** A clone vanishes; a real character is never removed this way. */
+    dispel: (id) => (map) => {
+      if (!map.combat.tokens.some((token) => token.id === id && token.cloneOf)) return null;
+      return (target) => (target.combat.tokens = target.combat.tokens.filter((token) => token.id !== id));
     },
 
     /** Put or take away one of a token's rounds. */
@@ -160,13 +211,17 @@
 
   const move = (id, x, y, inside) => run("Déplacer un pion", plans.move(id, x, y, inside));
   const togglePile = (id, round) => run("Rounds d'un pion", plans.togglePile(id, round));
+  const cloneToken = (id) => run("Créer un clone", plans.clone(id));
+  const dispel = (id) => run("Dissiper un clone", plans.dispel(id));
   const createWalls = (covered, resistance) => run("Créer un mur", plans.createWalls(covered, resistance));
+  const setDecoy = (id, spot) => run(spot ? "Poser une substitution" : "Retirer une substitution", plans.setDecoy(id, spot));
+  const substitute = (id) => run("Substitution", plans.substitute(id));
   const players = Object.fromEntries(Object.entries(plans).map(([name, plan]) => [name, (...args) => byPlayers(plan(...args))]));
 
-  /** Players moving indoors also discover where they arrive, at once. */
-  players.move = (id, x, y, inside) =>
+  /** Players arriving indoors also discover where they land, at once. */
+  const discovering = (plan, { x, y, inside }) =>
     byPlayers((shown) => {
-      const apply = plans.move(id, x, y, inside)(shown);
+      const apply = plan(shown);
       const found = inside ? G.roomsFrom(shown, x, y) : [];
       return (
         apply &&
@@ -176,6 +231,11 @@
         })
       );
     });
+  players.move = (id, x, y, inside) => discovering(plans.move(id, x, y, inside), { x, y, inside });
+  players.substitute = (id) => {
+    const decoy = App.maps.getShown()?.combat.tokens.find((token) => token.id === id)?.decoy;
+    return Boolean(decoy) && discovering(plans.substitute(id), decoy);
+  };
 
   /** The GM opens a room to the players, or closes it again (they see it once shown). */
   const toggleRoom = (x, y) =>
@@ -248,5 +308,5 @@
     return entry.label;
   }
 
-  App.combat = { place, move, update, removeToken, updateMany, removeMany, createWalls, removeWalls, changeResistance, togglePile, advanceRound, newTurn, resetPiles, visiblePiles, undo, players, toggleRoom };
+  App.combat = { place, move, update, removeToken, updateMany, removeMany, createWalls, removeWalls, changeResistance, togglePile, cloneToken, dispel, setDecoy, substitute, advanceRound, newTurn, resetPiles, visiblePiles, undo, players, toggleRoom };
 })();

@@ -181,7 +181,7 @@
   function createDefaultSheet() {
     return {
       mode: "creation",
-      identity: { surnom: "", description: "", joueur: "", clan: "", sexe: "", age: "" },
+      identity: { surnom: "", description: "", joueur: "", clan: "", sexe: "", age: "", note: "" },
       stats: mapKeys(STAT_KEYS, () => R.STAT_MIN),
       traits: mapKeys(STAT_KEYS, () => fixedStrings([], R.STAT_MAX)),
       arts: mapKeys(ART_KEYS, () => 0),
@@ -287,7 +287,7 @@
 
     const sheet = {
       mode: src.mode === "jeu" ? "jeu" : "creation",
-      identity: mapKeys(Object.keys(base.identity), (key) => cleanString(src.identity?.[key], key === "description" ? 1000 : 120)),
+      identity: mapKeys(Object.keys(base.identity), (key) => cleanString(src.identity?.[key], key === "note" ? 5000 : key === "description" ? 1000 : 120)),
       stats: mapKeys(STAT_KEYS, (key) => clampInt(src.stats?.[key], R.STAT_MIN, R.STAT_MAX, R.STAT_MIN)),
       traits: mapKeys(STAT_KEYS, (key) => fixedStrings(src.traits?.[key], R.STAT_MAX)),
       arts: mapKeys(ART_KEYS, (key) => clampInt(src.arts?.[key], 0, 99, 0)),
@@ -831,6 +831,7 @@
     masteryIndex,
     masteryLevel,
     masteryCostFromStart,
+    rankCost,
     createTechnique,
     createDefaultSheet,
     normalizeSheet,

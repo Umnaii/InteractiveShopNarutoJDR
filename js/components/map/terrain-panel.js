@@ -19,7 +19,7 @@
       ui[slot] = brush;
       refresh();
     };
-    const isBrush = (brush) => ["wall", "erase", "terrain", "interior", "level", "levelDelta"].every((key) => ui[slot][key] === brush[key]);
+    const isBrush = (brush) => ["wall", "erase", "crates", "terrain", "interior", "level", "levelDelta"].every((key) => ui[slot][key] === brush[key]);
     const brushButton = (label, brush, extra, hint) =>
       h("button", { type: "button", class: "map-brush", "aria-pressed": String(isBrush(brush)), "data-focus-key": `brush-${label}`, onClick: () => pick(brush) }, [extra ?? null, h("span", {}, [label, hint ? h("small", {}, hint) : null])]);
     const swatch = (key, text) => h("span", { class: `map-swatch map-cell--${key}`, "aria-hidden": "true" }, text);
@@ -56,6 +56,7 @@
         brushButton("Mur", { wall: true }, swatch("wall")),
         // Plain grass is what the eraser leaves.
         ...R.TERRAINS.filter((terrain) => terrain.key !== "normal").map((terrain) => brushButton(terrain.label, { terrain: terrain.key }, swatch(terrain.key), terrain.hint)),
+        brushButton(R.CRATES.label, { crates: true }, swatch("normal map-cell--crates"), R.CRATES.hint),
         brushButton("Gomme", { erase: true }, swatch("normal", "🧽")),
       ]),
       wallStepper(),

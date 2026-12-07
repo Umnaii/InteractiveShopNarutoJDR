@@ -9,8 +9,11 @@
  *  5. total + quality; the last 10 rolls are kept on the sheet.
  * Also the "Lancer la technique" step: check the art against the chakra cost, choose the
  * extra chakra, spend it, then open the launcher already filled in.
+ * The GM's enemies have a shorter version (openEnemyLauncher): dice and automatic successes,
+ * kept for their next rolls, and the range penalties.
  * Plain script: attaches its API to the shared App namespace as App.diceLauncher.
- * Depends on App.ninjaRules, App.sheetCalc, App.sheet, App.profiles, App.dom, App.modal, App.format.
+ * Depends on App.ninjaRules, App.sheetCalc, App.sheet, App.profiles, App.dom, App.modal, App.format;
+ * for the enemies, App.enemies and App.enemyBlocks (used when called, loaded either side).
  */
 
 (function () {
@@ -612,5 +615,87 @@
     });
   }
 
-  App.diceLauncher = { openDiceLauncher, openTechniqueLauncher };
+  /**
+   * The same launcher for a GM character: the dice and automatic successes added or removed
+   * here are kept for its next rolls; the range penalties only count for this one. No traits.
+   * @param {{label: string, read: () => {dice: number, auto: number, bonuses: {label: string, value: number}[]},
+   *   change: (delta: {dice?: number, auto?: number}) => void, onRoll: (roll: object) => void}} options
+   * @returns {void}
+   */
+  function openEnemyLauncher({ label, read, change, onRoll }) {
+    let range = 0;
+    let roll = null;
+    const body = h("div", { class: "launcher" });
+    const listed = (parts) => (parts.length ? ` (${parts.map((part) => `${part.label} ${signed(part.value)}`).join(", ")})` : "");
+
+    function buildSetup() {
+      const { dice, auto, bonuses } = read();
+      const rangePart = range ? [{ label: "Distance", value: range }] : [];
+      const autoParts = [auto ? { label: "Fiche", value: auto } : null, ...bonuses, ...rangePart].filter(Boolean);
+      const successes = autoParts.reduce((sum, part) => sum + part.value, 0);
+      const adjuster = (caption, name, key, value, min) =>
+        h("div", { class: "launcher__adjust-item" }, [
+          h("span", { class: "launcher__adjust-label" }, caption),
+          h("div", { class: "stepper", role: "group", "aria-label": name }, [
+            h("button", { class: "stepper__btn", type: "button", "data-focus-key": `enemy-${key}-minus`, "aria-label": `${name} : moins`, disabled: value <= min, onClick: () => { change({ [key]: -1 }); render(); } }, "−"),
+            h("output", { class: "stepper__value", "aria-live": "polite" }, key === "auto" ? signed(value) : String(value)),
+            h("button", { class: "stepper__btn", type: "button", "data-focus-key": `enemy-${key}-plus`, "aria-label": `${name} : plus`, onClick: () => { change({ [key]: 1 }); render(); } }, "+"),
+          ]),
+        ]);
+      return [
+        h("p", { class: "launcher__label" }, label),
+        h("fieldset", { class: "launcher__group" }, [
+          h("legend", {}, "Gardés pour les prochains jets"),
+          h("div", { class: "launcher__adjust" }, [adjuster("Dés", "Nombre de dés", "dice", dice, 0), adjuster("Succès auto", "Succès automatiques", "auto", auto, -20)]),
+          h("p", { class: "field-hint" }, "Les malus de distance ci-dessous ne valent que pour ce jet."),
+          h(
+            "div",
+            { class: "row" },
+            R.ROLL_ADJUSTMENT_PRESETS.map((preset, index) =>
+              h("button", { class: "btn btn--sm", type: "button", title: preset.title, "data-focus-key": `enemy-preset-${index}`, onClick: () => { range += preset.value; render(); } }, `${preset.label} ${signed(preset.value)}`),
+            ),
+          ),
+          range ? h("button", { class: "btn btn--sm btn--ghost", type: "button", "data-focus-key": "enemy-range-clear", onClick: () => { range = 0; render(); } }, "Retirer le malus") : null,
+        ]),
+        h("div", { class: "launcher__summary" }, [
+          h("p", { class: "launcher__pool" }, h("strong", {}, `Réserve : ${plural(dice, "dé", "dés")}`)),
+          h("p", { class: "launcher__pool" }, [h("strong", {}, `Succès automatiques : ${signed(successes)}`), listed(autoParts)]),
+        ]),
+        h(
+          "button",
+          {
+            class: "btn btn--primary launcher__roll",
+            type: "button",
+            "data-focus-key": "enemy-roll",
+            onClick: () => {
+              roll = App.enemies.rollPool(dice, auto, [...bonuses, ...rangePart]);
+              onRoll(roll);
+              render();
+            },
+          },
+          `Lancer ${plural(dice, "dé", "dés")}`,
+        ),
+      ];
+    }
+
+    function buildResult() {
+      return [
+        h("p", { class: "launcher__label" }, label),
+        App.enemyBlocks.buildRollResult(roll),
+        h("div", { class: "row" }, [h("button", { class: "btn btn--primary", type: "button", "data-focus-key": "enemy-again", onClick: () => { roll = null; render(); } }, "Nouveau jet")]),
+      ];
+    }
+
+    function render() {
+      rerenderKeepingFocus(body, () => {
+        clearElement(body);
+        body.append(...(roll ? buildResult() : buildSetup()));
+      });
+    }
+
+    render();
+    openModal({ title: "Lancer les dés", body, wide: true, footer: [h("button", { class: "btn", type: "button", onClick: () => closeModal() }, "Fermer")] });
+  }
+
+  App.diceLauncher = { openDiceLauncher, openTechniqueLauncher, openEnemyLauncher };
 })();

@@ -139,12 +139,13 @@
       h("span", { class: "map-toolbar__spacer" }),
       map
         ? button(
-            undoLabel ? `↶ Annuler : ${undoLabel}` : "↶ Annuler",
+            // The same text at all times: a longer one wraps the toolbar and shifts the map.
+            "↶ Annuler",
             () => {
               const undone = App.combat.undo();
               if (undone) say(`Annulé : ${undone}.`);
             },
-            { disabled: !undoLabel, key: "map-undo" },
+            { disabled: !undoLabel, key: "map-undo", title: undoLabel ? `Annuler : ${undoLabel}` : "Rien à annuler" },
           )
         : null,
       button("📺 Écran joueurs", () => openPlayersScreen(say), { primary: true, key: "map-players", title: "Ouvre la vue des joueurs dans un onglet : glisse-le sur le second écran, puis F11" }),

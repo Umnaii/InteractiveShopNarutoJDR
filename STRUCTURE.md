@@ -37,6 +37,8 @@ data/
 
 tests/
   map.html, map.js           Battle map tests: open map.html in a browser
+  enemies.html, enemies.js   Enemy tests (migration, pools, group files): open enemies.html in a browser
+  ancien-groupe.json         A group file in the pre-pools format, to try the import by hand
 
 References/                   Spec ("Cahier des charges — Fiche de ninja interactive.md"), paper sheet and rulebook PDFs, and the old shop
                               catalogue (boutique_shinobi_catalogue.md, archive: no longer matches data/items.js). Not loaded by the app
@@ -76,8 +78,9 @@ js/
     filters.js                   Shop filter bar: category/rarity/type/search/sort controls -> App.filters
     profile-transfer.js          Shared profile actions: download as .json, import (with replace/duplicate dialog), create dialog, delete confirmation -> App.profileTransfer
     element-wheel.js             The paper sheet's element wheel as inline SVG (display only; lit/unlocked natures) -> App.elementWheel
-    dice-launcher.js             d10 launcher modal (pool, spontaneous success, trait rerolls, aspects, quality, history) + "Lancer la technique" step -> App.diceLauncher
+    dice-launcher.js             d10 launcher modal (pool, spontaneous success, trait rerolls, aspects, quality, history) + "Lancer la technique" step; shorter version for the GM's enemies (added dice kept) -> App.diceLauncher
     sheet-print.js               Print preview: the paper sheet (img/fiche-ninja.jpg) with the profile's values placed in its blanks; prints one A4 landscape page -> App.sheetPrint
+    enemy-blocks.js              Pieces of an enemy card shared by the "Ennemis" page and the map: steppers, gauges, pool rolls, techniques, roll result -> App.enemyBlocks
     map/                         Battle map panels
       widgets.js                   Buttons, selects, steppers, token initials -> App.mapWidgets
       board.js                     The grid and its tokens -> App.mapBoard
@@ -87,6 +90,7 @@ js/
       measure-panel.js             Measure between two tokens -> App.mapMeasurePanel
       zone-panel.js                Templates and walls -> App.mapZonePanel
       initiative-panel.js          Round scroll (right column and players' screen), rounds placed by hand -> App.mapInitiativePanel
+      enemy-card.js                GM only: the selected pawn's enemy sheet (stats, rolls) in the bottom left corner, foldable; pawn ↔ enemy link -> App.mapEnemyCard
   views/
     map.js                       Route "/map" — screen-only state (selection, open panel, drafts), highlights, grid clicks -> App.mapView
     players.js                   Route "/players" — the players' screen: move their pawns, place their initiative -> App.playersView
@@ -169,8 +173,9 @@ data/ninja-rules.js                                                       (needs
   -> js/components/filters.js                               (needs App.dom, App.items, App.format)
   -> js/components/profile-transfer.js                      (needs App.dom, App.modal, App.profiles, App.format)
   -> js/components/element-wheel.js                         (needs App.ninjaRules, App.sheetCalc, App.format)
-  -> js/components/dice-launcher.js                         (needs App.ninjaRules, App.sheetCalc, App.sheet, App.profiles, App.dom, App.modal, App.format)
+  -> js/components/dice-launcher.js                         (needs App.ninjaRules, App.sheetCalc, App.sheet, App.profiles, App.dom, App.modal, App.format; for enemies App.enemies, App.enemyBlocks)
   -> js/components/sheet-print.js                           (needs App.ninjaRules, App.sheetCalc, App.economy, App.format, App.dom)
+  -> js/components/enemy-blocks.js                          (needs App.dom, App.format, App.sheetCalc, App.enemies, App.techniques, App.diceLauncher)
   -> js/components/map/*.js, js/views/map.js                  (need App.dom, App.modal and the modules above)
   -> js/views/*.js                                            (each needs whichever of the above it reads — see its header comment; js/views/cart.js needs App.state, App.economy, App.format, App.dom, App.poof)
   -> js/router.js                                              (no dependencies)
@@ -332,8 +337,15 @@ localStorage  <-->  App.storage  <-->  App.state  <-->  App.profiles / App.econo
  * @property {string} name
  * @property {"second"|"figurants"} kind   // second couteau, or a group of figurants (1 PV per figurant)
  * @property {string} tier               // NPC_TIERS key the dice were suggested from, "" = free (always "" for figurants)
- * @property {number} dice               // 0..99 D10
- * @property {number} auto               // −20..99 automatic successes
+ * @property { {id, name: string, dice: number, auto: number}[]} pools  // 1..12 named dice pools ("Combat" first):
+ *                                       // 0..99 D10, −20..99 automatic successes. Enemies saved without pools get
+ *                                       // a "Combat" pool built from dice/auto.
+ * @property { {id, name: string, bonus: number, poolId: string}[]} gear  // 0..12 weapons/equipment: bonus added to
+ *                                       // that pool's rolls, apart from auto successes; poolId "" = not counted
+ * @property {string[]} techniqueIds     // ids in the technique library (App.techniques), 20 at most
+ * @property { {enabled: boolean, current, max: number}} chakra  // off by default; max 0 = never switched on
+ * @property {number} dice               // copy of pools[0].dice (read by versions of the site without pools)
+ * @property {number} auto               // copy of pools[0].auto
  * @property { {current, max: number}} vitality  // figurants: still standing / group size
  * @property {string} groupId            // EnemyGroup id, "" = not filed (also when that group no longer exists)
  */
@@ -368,6 +380,7 @@ shinobi-shop:v1:settings             -> JSON { showHorsCommerce: boolean }
 shinobi-shop:v1:mission-log          -> JSON array of MissionLogEntry (GM-only, newest first)
 shinobi-shop:v1:enemies              -> JSON array of Enemy (GM-only, newest first)
 shinobi-shop:v1:enemy-groups         -> JSON array of EnemyGroup (GM-only, creation order)
+shinobi-shop:v1:enemy-techniques     -> JSON array of the techniques the GM wrote (ready-made names: data/techniques.js)
 shinobi-shop:v1:maps                 -> JSON array of Map, each with its ongoing combat (section 6c)
 shinobi-shop:v1:map-prefs            -> JSON { activeMapId: string|null }
 shinobi-shop:v1:shown-map            -> JSON Map as the players were last shown it, or null
@@ -496,11 +509,12 @@ click / drag -> js/views/map.js or a panel -> App.combat / App.maps -> App.state
 
 ### Saved shape
 
-A map is `{ id, name, width, height, terrain, levels, interior, explored, combat }`
+A map is `{ id, name, width, height, terrain, levels, interior, crates, explored, combat }`
 (`terrain`, `levels`, `interior`: one string per row, characters of `data/rules.js`;
-`explored`: "1" or "."), with
+`crates` (outdoor crates on top of the terrain), `explored`: "1" or "."), with
 `combat = { walls: [{x, y, inside, resistance}], tokens, turn, round }` and a token
-`{ id, name, side: "ally"|"enemy", x, y, inside, hidden, out, piles: [rounds] }`. `inside` is
+`{ id, name, side: "ally"|"enemy", x, y, inside, hidden, out, piles: [rounds], cloneOf, decoy }` (`cloneOf`: id of the copied character, "" otherwise;
+`decoy`: `{x, y, inside}` of the character's substitution log, or null — one each, used up by `App.combat.substitute`; the players never see an enemy's). `inside` is
 only true on a building cell. The players only see an enemy's round once `round` has reached
 it.
 Maps saved by the earlier rules-driven version are still read (vitality <= 0 becomes `out`).

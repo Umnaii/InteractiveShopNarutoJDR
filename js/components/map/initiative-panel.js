@@ -43,7 +43,7 @@
         h(
           "span",
           {
-            class: ["map-scroll__badge", `map-token--${token.side}`, done && "map-scroll__badge--done", secret && "map-scroll__badge--secret"].filter(Boolean).join(" "),
+            class: ["map-scroll__badge", `map-token--${token.side}`, done && "map-scroll__badge--done", secret && "map-scroll__badge--secret", token.cloneOf && "map-token--clone"].filter(Boolean).join(" "),
             title: `${token.name} — round ${pile}${secret ? " (caché aux joueurs)" : ""}`,
           },
           [initials(token.name), pile !== number ? h("sup", {}, String(pile)) : null],
@@ -107,7 +107,7 @@
         h(
           "button",
           { type: "button", class: "map-pick", "aria-pressed": String(token.id === ui.selectedId), title: token.name, "aria-label": token.name, "data-focus-key": `foe-${token.id}`, onClick: () => pick(token.id) },
-          h("span", { class: "map-token map-token--enemy", "aria-hidden": "true" }, initials(token.name)),
+          h("span", { class: `map-token map-token--enemy${token.cloneOf ? " map-token--clone" : ""}`, "aria-hidden": "true" }, initials(token.name)),
         ),
       ),
     );

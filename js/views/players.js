@@ -2,7 +2,7 @@
  * Route "/players": what the players' screen shows: the grid without hidden tokens, the
  * round, the initiative scroll and, under it, the players' pawns. Players act for their own
  * side there: pick a pawn (on the map or under the scroll), then click a cell to move it (or
- * drag it), or a round of the scroll to put its initiative. Their techniques may also raise
+ * drag it), or a round of the scroll to put its initiative. They may clone a picked pawn. Their techniques may also raise
  * a wall or leave difficult ground (nothing else: the scenery is the GM's). It draws the map
  * as the GM last showed it (the round scroll stays live), and what players do reaches the
  * GM's tab by itself (App.state reloads when another tab saves).
@@ -16,7 +16,7 @@
   window.App = window.App || {};
 
   const { h, clearElement, rerenderKeepingFocus } = App.dom;
-  const { button, initials, stepper, floorSwitch } = App.mapWidgets;
+  const { button, initials, stepper, smoke, floorSwitch } = App.mapWidgets;
 
   /** A players' pawn: an ally, standing and not hidden. */
   const playable = (token) => token.side === "ally" && !token.hidden && !token.out;
@@ -28,12 +28,14 @@
     let notice = "";
     let fullScroll = false;
     let ability = null; // the wall or difficult ground being aimed, never with a picked pawn
+    let laying = false; // the next click puts down the picked pawn's substitution log
     let indoors = false; // the players look at the roofs or inside the buildings as they like
 
     /** Take a pawn, or let go of the one already taken. */
     function pick(id) {
       selectedId = selectedId === id ? null : id;
       ability = null;
+      laying = false;
       notice = "";
       draw();
     }
@@ -42,8 +44,40 @@
     function aim(kind) {
       ability = ability?.kind === kind ? null : { ...App.mapZonePanel.newState(), kind };
       selectedId = null;
+      laying = false;
       notice = "";
       draw();
+    }
+
+    function layDecoy(map, x, y) {
+      const spot = App.grid.spot(map, x, y, indoors);
+      // As for a move: not into a room they cannot reach.
+      const reachable = !spot.inside || App.grid.mayEnter(map, x, y);
+      // Let go before saving (the screen redraws at once).
+      laying = false;
+      notice = "";
+      if (!reachable || !App.combat.players.setDecoy(selectedId, spot)) {
+        laying = true;
+        notice = "Impossible de poser la bûche ici.";
+      }
+      draw();
+    }
+
+    /** Jump to the log, which is used up. */
+    function substitute(token) {
+      const before = indoors;
+      indoors = token.decoy.inside; // the view follows the pawn
+      selectedId = null;
+      laying = false;
+      notice = "";
+      if (!App.combat.players.substitute(token.id)) {
+        indoors = before;
+        selectedId = token.id;
+        notice = "La place est prise ou infranchissable.";
+        return draw();
+      }
+      draw();
+      return smoke(token.id, "Kawarimi !");
     }
 
     function create(map) {
@@ -87,6 +121,25 @@
       draw();
     }
 
+    /** A clone appears beside the picked pawn, which stays picked. */
+    function clone(id) {
+      notice = "";
+      if (!App.combat.players.clone(id)) {
+        notice = "Pas de place libre autour pour un clone.";
+        return draw();
+      }
+      draw();
+      return smoke(App.maps.getShown().combat.tokens.at(-1).id, "Bunshin !");
+    }
+
+    function dispel(id) {
+      smoke(id);
+      selectedId = null;
+      notice = "";
+      App.combat.players.dispel(id);
+      draw();
+    }
+
     /** Put or take away a round; the pawn stays picked, as it may hold several. */
     function toggleRound(round) {
       if (selectedId) {
@@ -102,6 +155,7 @@
         notice = "";
         return draw();
       }
+      if (laying && selectedId) return layDecoy(map, x, y);
       const own = map.combat.tokens.find((token) => token.x === x && token.y === y && playable(token) && App.grid.inView(map, token, indoors));
       if (own) return pick(own.id);
       if (selectedId) move(selectedId, x, y);
@@ -115,19 +169,39 @@
         { class: "map-players__pawns" },
         tokens.map((token) =>
           h("button", { type: "button", class: "map-pick", "aria-pressed": String(token.id === selectedId), "data-focus-key": `pick-${token.id}`, onClick: () => pick(token.id) }, [
-            h("span", { class: "map-token map-token--ally", "aria-hidden": "true" }, initials(token.name)),
+            h("span", { class: `map-token map-token--ally${token.cloneOf ? " map-token--clone" : ""}`, "aria-hidden": "true" }, initials(token.name)),
             h("span", {}, token.name),
           ]),
         ),
       );
 
     /** The two things a technique may leave on the map. */
-    function abilities(map) {
+    function abilities(map, selected) {
       const set = (patch) => {
         Object.assign(ability, patch);
         draw();
       };
       return h("div", { class: "map-players__abilities" }, [
+        selected
+          ? h("div", { class: "map-row" }, [
+              button("分 Créer un clone", () => clone(selected.id), { key: "ability-clone" }),
+              selected.cloneOf ? button("💨 Dissiper le clone", () => dispel(selected.id), { key: "ability-dispel" }) : null,
+            ])
+          : null,
+        selected
+          ? h("div", { class: "map-row" }, [
+              button(
+                laying ? "Annuler la pose" : selected.decoy ? "🪵 Déplacer la bûche" : "🪵 Poser une substitution",
+                () => {
+                  laying = !laying;
+                  notice = "";
+                  draw();
+                },
+                { key: "ability-decoy", pressed: laying },
+              ),
+              selected.decoy ? button("💨 Se substituer", () => substitute(selected), { primary: true, key: "ability-swap" }) : null,
+            ])
+          : null,
         h("div", { class: "map-row" }, [
           button("🧱 Créer un mur", () => aim("wall"), { key: "ability-wall", pressed: ability?.kind === "wall" }),
           button("🟫 Terrain difficile", () => aim("difficult"), { key: "ability-difficult", pressed: ability?.kind === "difficult" }),
@@ -146,13 +220,17 @@
     function hint(selected) {
       if (notice) return notice;
       if (ability) return ability.center ? "Vérifie la zone orange, puis « ✔ Créer »." : "Clique la carte pour placer la zone.";
+      if (selected && laying) return "Clique la case où poser ta bûche.";
       if (selected) return `${selected.name} : clique une case pour te déplacer, ou un round pour ton initiative.`;
       return "Choisis ton personnage, sur la carte ou sous le rouleau.";
     }
 
     function screen(map) {
       const selected = map.combat.tokens.find((token) => token.id === selectedId && playable(token));
-      if (!selected) selectedId = null;
+      if (!selected) {
+        selectedId = null;
+        laying = false;
+      }
       const buildings = App.grid.hasBuilding(map);
       if (!buildings) indoors = false;
       const setFloor = (value) => {
@@ -190,7 +268,7 @@
               },
               { key: "scroll-full" },
             ),
-        abilities(map),
+        abilities(map, selected),
       ]);
       return h("div", { class: selected || ability ? "map-players map-players--moving" : "map-players" }, [
         h("h2", { class: "map-players__banner" }, banner(map.combat)),
