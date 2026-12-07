@@ -104,7 +104,7 @@
   }
 
   /**
-   * Set a free-text identity field (surnom, description, joueur, clan, sexe, age). The name
+   * Set a free-text identity field (surnom, description, joueur, clan, sexe, age, note). The name
    * and the grade are the profile's own name and rank (App.profiles).
    * @param {string} profileId
    * @param {string} field
@@ -334,6 +334,24 @@
       const before = sheet.techniques.length;
       sheet.techniques = sheet.techniques.filter((tech) => tech.id !== techniqueId);
       if (sheet.techniques.length === before) return { ok: false, message: "Technique introuvable." };
+    });
+  }
+
+  /**
+   * Move a technique one place up or down in the list (free, in both modes).
+   * @param {string} profileId
+   * @param {string} techniqueId
+   * @param {-1|1} delta
+   * @returns {{ok: boolean, message?: string}}
+   */
+  function moveTechnique(profileId, techniqueId, delta) {
+    return updateSheet(profileId, (sheet) => {
+      const from = sheet.techniques.findIndex((tech) => tech.id === techniqueId);
+      if (from === -1) return { ok: false, message: "Technique introuvable." };
+      const to = from + delta;
+      if (to < 0 || to >= sheet.techniques.length) return { ok: false };
+      const [technique] = sheet.techniques.splice(from, 1);
+      sheet.techniques.splice(to, 0, technique);
     });
   }
 
@@ -777,6 +795,7 @@
     learnTechniqueFromScroll,
     updateTechnique,
     removeTechnique,
+    moveTechnique,
     buyMastery,
     buyStat,
     buyArt,

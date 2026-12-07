@@ -12,7 +12,7 @@
   "use strict";
   window.App = window.App || {};
 
-  const { loadAppState, saveProfiles, saveActiveProfileId, saveSettings, saveMissionLog, saveEnemies, saveEnemyGroups, getDefaultAppState, isStorageWritable, saveMaps, saveMapPrefs, saveShownMap, onExternalChange } =
+  const { loadAppState, saveProfiles, saveActiveProfileId, saveSettings, saveMissionLog, saveEnemies, saveEnemyGroups, saveEnemyTechniques, getDefaultAppState, isStorageWritable, saveMaps, saveMapPrefs, saveShownMap, onExternalChange } =
     App.storage;
 
   /** @type {{profiles: Array, activeProfileId: string|null, settings: {showHorsCommerce: boolean}, missionLog: Array, enemies: Array, enemyGroups: Array}} */
@@ -184,6 +184,17 @@
     notify();
   }
 
+  /** @returns {Array} What the GM wrote in the technique library (raw; read it through App.techniques). */
+  function getEnemyTechniques() {
+    return state.enemyTechniques;
+  }
+
+  function setEnemyTechniques(enemyTechniques) {
+    state = { ...state, enemyTechniques };
+    saveEnemyTechniques(enemyTechniques);
+    notify();
+  }
+
   /** @returns {Array} The battle maps (raw; read them through App.maps). */
   function getMaps() {
     return state.maps;
@@ -302,6 +313,8 @@
     setMissionLog,
     setEnemies,
     setEnemyData,
+    getEnemyTechniques,
+    setEnemyTechniques,
     getMaps,
     getMapPrefs,
     getShownMap,

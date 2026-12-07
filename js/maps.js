@@ -110,7 +110,7 @@
 
   /**
    * The GM's pencil on the open map. `change` is {wall: resistance}, {erase: true},
-   * {terrain: key}, {interior: key}, {level: number} or {levelDelta: +1|-1}; a cell with
+   * {terrain: key}, {crates: true}, {interior: key}, {level: number} or {levelDelta: +1|-1}; a cell with
    * `inside` is drawn on inside its building. `record` false adds the cells to the previous
    * undo step (the rest of a stroke). @returns {boolean} Whether anything changed.
    */
@@ -119,7 +119,10 @@
     if (!map) return false;
     const before = JSON.parse(JSON.stringify(map));
     const setInterior = (x, y, item) => (map.interior[y] = replaceAt(map.interior[y], x, item.char));
+    const setCrates = (x, y, on) => (map.crates[y] = replaceAt(map.crates[y], x, on ? "1" : "."));
     const setTerrain = (x, y, terrain) => {
+      // Crates stay on a ground that can hold them.
+      if (!R.CRATES.grounds.includes(terrain.key)) setCrates(x, y, false);
       map.terrain[y] = replaceAt(map.terrain[y], x, terrain.char);
       if (terrain.building) return;
       // What was inside a building goes with it.
@@ -137,16 +140,18 @@
         if (wall) wall.resistance = change.wall;
         else if (!occupied && !G.isBlocking(map, x, y, inside)) map.combat.walls.push({ x, y, inside, resistance: change.wall });
       } else if (change.erase) {
-        map.combat.walls = map.combat.walls.filter((wall) => wall.x !== x || wall.y !== y || wall.inside !== inside);
+        // One thing per stroke, from the top: wall, crates, ground, then height.
+        if (G.wallAt(map, x, y, inside)) map.combat.walls = map.combat.walls.filter((wall) => wall.x !== x || wall.y !== y || wall.inside !== inside);
         // Indoors the building stays: only what is in it goes.
-        if (inside) setInterior(x, y, G.interiorByKey("floor"));
-        else {
-          setTerrain(x, y, G.terrainByKey("normal"));
-          setLevel(x, y, 0);
-        }
+        else if (inside) setInterior(x, y, G.interiorByKey("floor"));
+        else if (G.hasCrates(map, x, y)) setCrates(x, y, false);
+        else if (G.terrainAt(map, x, y).key !== "normal") setTerrain(x, y, G.terrainByKey("normal"));
+        else setLevel(x, y, 0);
       } else if (change.interior) {
         const item = G.interiorByKey(change.interior);
         if (inside && !(occupied && item.blocked)) setInterior(x, y, item);
+      } else if (change.crates) {
+        if (R.CRATES.grounds.includes(G.terrainAt(map, x, y).key)) setCrates(x, y, true);
       } else if (change.terrain) {
         const terrain = G.terrainByKey(change.terrain);
         // A token cannot stand over a gap.

@@ -98,6 +98,35 @@
     check("un joueur se déplace", C.players.move(dessus, 9, 9, false), true);
     check("des deux côtés, sans montrer le reste", [tok("Dessus").x, shown.combat.tokens.find((token) => token.id === dessus).x, shown.combat.tokens.some((token) => token.name === "Embuscade")], [9, 9, false]);
 
+    // --- Clones ---
+    const original = tok("Dessus");
+    C.cloneToken(original.id);
+    const copy = tok("Dessus (clone)");
+    check("clone à côté de l'original", [copy.cloneOf, G.distance(copy, original)], [original.id, 1]);
+    C.cloneToken(copy.id);
+    check("le clone d'un clone copie l'original", tok("Dessus (clone 2)").cloneOf, original.id);
+    check("on ne dissipe pas un vrai personnage", C.dispel(original.id), false);
+    check("un clone se dissipe", [C.dispel(copy.id), Boolean(tok("Dessus (clone)"))], [true, false]);
+    shown = F.normalizeMap(current);
+    check("un joueur crée un clone des deux côtés", [C.players.clone(dessus), shown.combat.tokens.at(-1).id === current.combat.tokens.at(-1).id], [true, true]);
+
+    // --- Substitution ---
+    const mine = () => current.combat.tokens.find((token) => token.id === dessus);
+    const start = { x: mine().x, y: mine().y };
+    check("pas de bûche dans une cloison", C.setDecoy(dessus, { x: 3, y: 8, inside: true }), false);
+    check("on pose sa bûche", [C.setDecoy(dessus, { x: 0, y: 0, inside: false }), mine().decoy, mine().x], [true, { x: 0, y: 0, inside: false }, start.x]);
+    const blocker = C.place({ name: "Gêneur", side: "enemy" }, 0, 0);
+    check("pas de substitution sur une case prise", [C.substitute(dessus), Boolean(mine().decoy)], [false, true]);
+    C.removeToken(blocker);
+    check("la substitution déplace et use la bûche", [C.substitute(dessus), mine().x, mine().y, mine().decoy], [true, 0, 0, null]);
+    check("usage unique", C.substitute(dessus), false);
+    C.undo();
+    check("annuler rend la bûche", [mine().x, mine().decoy], [start.x, { x: 0, y: 0, inside: false }]);
+    C.cloneToken(dessus);
+    check("un clone n'a pas la bûche", current.combat.tokens.at(-1).decoy, null);
+    shown = F.normalizeMap(current);
+    check("un joueur se substitue des deux côtés", [C.players.substitute(dessus), mine().x, shown.combat.tokens.find((token) => token.id === dessus).decoy], [true, 0, null]);
+
     // --- Anciennes cartes ---
     const old = F.normalizeMap({
       name: "Ancienne",

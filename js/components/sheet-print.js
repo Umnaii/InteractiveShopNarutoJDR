@@ -2,7 +2,8 @@
  * Printable character sheet: the paper sheet "References/ShinobiFichePerso.pdf" (rendered
  * at 300 dpi as img/fiche-ninja.jpg) with the profile's values written in its blanks.
  * openPrintPreview() shows it full screen at the paper's exact A4-landscape proportions;
- * its "Imprimer" button prints that page alone, edge to edge.
+ * its "Imprimer" button prints that page, edge to edge, plus a second page when the ninja
+ * has a note.
  *
  * Every position below is in pixels of the 3508 × 2480 background (300 dpi A4 landscape),
  * measured on the PDF. They become percentages of the page, and font sizes become
@@ -381,6 +382,22 @@
   }
 
   /**
+   * Second A4 page with the ninja's free note, or null when there is none.
+   * @param {object} profile
+   * @returns {HTMLElement|null}
+   */
+  function buildNotePage(profile) {
+    const note = C.normalizeSheet(profile.sheet, profile.rank).identity.note.trim();
+    if (!note) return null;
+    return h("div", { class: "print-sheet" }, [
+      h("div", { class: "ps-note" }, [
+        h("h2", { class: "ps-note__title", style: `font-size:${cqw(70)}` }, `Notes · ${profile.name}`),
+        h("div", { class: "ps-text ps-text--multi ps-note__body", "data-size": "44", style: `font-size:${cqw(44)}` }, note),
+      ]),
+    ]);
+  }
+
+  /**
    * Shrink each text until it fits its blank, starting again from its normal size (sizes
    * are in cqw, so the result holds at any page size: preview and printed page alike).
    * @param {HTMLElement} page
@@ -389,7 +406,8 @@
     for (const element of page.querySelectorAll(".ps-text")) {
       const base = Number(element.dataset.size);
       const multi = element.classList.contains("ps-text--multi");
-      const overflows = () => (multi ? element.scrollHeight > element.clientHeight + 1 : element.scrollWidth > element.clientWidth + 1);
+      // Multi-line texts also check the width: in columns (the note page), the excess goes sideways.
+      const overflows = () => element.scrollWidth > element.clientWidth + 1 || (multi && element.scrollHeight > element.clientHeight + 1);
       let size = base;
       element.style.fontSize = cqw(size);
       while (overflows() && size > base * MIN_FIT_RATIO) {
@@ -418,8 +436,9 @@
 
     const printButton = h("button", { class: "btn btn--primary", type: "button", disabled: true }, "Chargement…");
     const closeButton = h("button", { class: "btn", type: "button" }, "Fermer");
-    const stage = h("div", { class: "print-preview__stage" }, page);
-    page.addEventListener("click", () => stage.classList.toggle("is-zoomed"));
+    const pages = [page, buildNotePage(profile)].filter(Boolean);
+    const stage = h("div", { class: "print-preview__stage" }, pages);
+    for (const entry of pages) entry.addEventListener("click", () => stage.classList.toggle("is-zoomed"));
 
     const preview = h("div", { class: "print-preview", role: "dialog", "aria-modal": "true", "aria-label": "Aperçu avant impression" }, [
       h("div", { class: "print-preview__bar" }, [
@@ -436,7 +455,7 @@
       if (event.key === "Escape") close();
     }
     // A font that arrives late changes text widths: fit again from the normal sizes.
-    const refit = () => fitText(page);
+    const refit = () => fitText(stage);
 
     function close() {
       preview.remove();
@@ -463,7 +482,7 @@
 
     const paper = page.querySelector(".print-sheet__paper");
     const ready = () => {
-      fitText(page);
+      fitText(stage);
       printButton.disabled = false;
       printButton.textContent = "Imprimer";
     };
@@ -477,7 +496,7 @@
     });
     // If the timeout won, fit again once the fonts really are there.
     loaded.then(() => {
-      if (preview.isConnected) fitText(page);
+      if (preview.isConnected) fitText(stage);
     });
   }
 

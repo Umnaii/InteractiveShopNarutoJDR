@@ -52,6 +52,9 @@
     { key: "gap", char: "v", label: "Vide", gap: true },
   ];
 
+  /** Outdoor crates (a cart, a pile of goods): set on top of one of these grounds, which stays. */
+  const CRATES = { label: "Caisses", coverDice: 3, hint: "couvert +3", grounds: ["normal", "road", "sand", "difficult"] };
+
   /** What the pencil draws inside a building; `char` as written in saved maps (`interior`). */
   const INTERIORS = [
     { key: "floor", char: ".", label: "Plancher" },
@@ -105,6 +108,7 @@
     EQUIPMENT_CAPS,
     GRID,
     TERRAINS,
+    CRATES,
     INTERIORS,
     WALL,
     BANDS,

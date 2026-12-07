@@ -20,6 +20,7 @@
     missionLog: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:mission-log`,
     enemies: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:enemies`,
     enemyGroups: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:enemy-groups`,
+    enemyTechniques: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:enemy-techniques`,
     maps: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:maps`,
     mapPrefs: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:map-prefs`,
     shownMap: `${STORAGE_PREFIX}:v${SCHEMA_VERSION}:shown-map`,
@@ -38,6 +39,7 @@
       missionLog: [],
       enemies: [],
       enemyGroups: [],
+      enemyTechniques: [],
       maps: [],
       mapPrefs: { activeMapId: null },
       shownMap: null,
@@ -144,6 +146,8 @@
     const enemies = readJSON(KEYS.enemies, defaults.enemies);
     const enemyGroups = readJSON(KEYS.enemyGroups, defaults.enemyGroups);
 
+    const enemyTechniques = readJSON(KEYS.enemyTechniques, defaults.enemyTechniques);
+
     const maps = readJSON(KEYS.maps, defaults.maps);
     const mapPrefs = readJSON(KEYS.mapPrefs, defaults.mapPrefs);
 
@@ -162,6 +166,7 @@
       // Each enemy / group is sanitized by App.enemies when read.
       enemies: Array.isArray(enemies) ? enemies : defaults.enemies,
       enemyGroups: Array.isArray(enemyGroups) ? enemyGroups : defaults.enemyGroups,
+      enemyTechniques: Array.isArray(enemyTechniques) ? enemyTechniques : defaults.enemyTechniques,
     };
   }
 
@@ -219,6 +224,11 @@
     writeJSON(KEYS.enemyGroups, enemyGroups);
   }
 
+  /** Persist what the GM wrote in the technique library (see App.techniques). */
+  function saveEnemyTechniques(techniques) {
+    writeJSON(KEYS.enemyTechniques, techniques);
+  }
+
   /** Persist the battle maps, with their ongoing combat. */
   function saveMaps(maps) {
     writeJSON(KEYS.maps, maps);
@@ -256,6 +266,7 @@
     saveMissionLog,
     saveEnemies,
     saveEnemyGroups,
+    saveEnemyTechniques,
     saveMaps,
     saveMapPrefs,
     saveShownMap,

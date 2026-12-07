@@ -26,6 +26,7 @@
     multi: null, // ids of several selected tokens; null outside that mode
     placing: null,
     wall: null, // {x, y, inside} of the wall being worn down
+    decoyFor: null, // id of the token whose substitution log the next click puts down
     indoors: false, // looking inside the buildings rather than at their roofs
     measure:{ aId: null, bId: null },
     zone: App.mapZonePanel.newState(),
@@ -35,7 +36,8 @@
 
   /** On-screen state only; kept while the page is open, never saved. */
   // The pencil keeps one brush for outside and one for inside the buildings.
-  const ui = { mapId: null, tab: "pawns", brush: { wall: true }, insideBrush: { interior: "partition" }, zoom: 1, fullScroll: false, draft: { name: "", side: "enemy" }, ...freshSelection() };
+  // The enemy sheet in the corner stays folded or not, and keeps its last rolls, from one pawn to the next.
+  const ui = { mapId: null, tab: "pawns", brush: { wall: true }, insideBrush: { interior: "partition" }, zoom: 1, fullScroll: false, draft: { name: "", side: "enemy" }, enemyCardOpen: true, enemyRolls: new Map(), ...freshSelection() };
 
   /** The cells from one to another, so a fast stroke of the pencil leaves no gap. */
   function between(from, to) {
@@ -100,6 +102,14 @@
       ui.message = "";
       ui.wall = null;
 
+      if (ui.decoyFor) {
+        const id = ui.decoyFor;
+        // Let go before saving (the screen redraws at once).
+        ui.decoyFor = null;
+        if (App.combat.setDecoy(id, spot)) return render();
+        ui.decoyFor = id;
+        return say("Impossible de poser la bûche ici.");
+      }
       if (ui.placing) {
         // One token after the other; an imported group is a queue that empties.
         const queue = ui.placing.queue;
@@ -124,7 +134,7 @@
         ui.selectedId = null;
         render();
         // Its sheet is at the top of the tools.
-        container.querySelector('[data-scroll="side"]').scrollTop = 0;
+        container.querySelector('[data-scroll="side"]').scrollIntoView({ block: "nearest" });
         return undefined;
       }
       // With a standing pawn selected, a fallen one is only difficult ground to walk onto.
@@ -180,6 +190,7 @@
                 ui.tab = tab.key;
                 ui.placing = null;
                 ui.multi = null;
+                ui.decoyFor = null;
                 ui.message = "";
                 // The selected token becomes the first end of a measure.
                 if (tab.key === "measure" && !ui.measure.aId) ui.measure.aId = ui.selectedId;
@@ -195,7 +206,8 @@
     function draw() {
       const boardScroll = container.querySelector('[data-scroll="board"]');
       const offset = boardScroll ? [boardScroll.scrollLeft, boardScroll.scrollTop] : null;
-      const sideScroll = container.querySelector('[data-scroll="side"]')?.scrollTop ?? 0;
+      const pageScroll = window.scrollY;
+      const enemyScroll = container.querySelector('[data-scroll="enemy"]')?.scrollTop ?? 0;
 
       const map = App.maps.getActive();
 
@@ -232,6 +244,8 @@
         return;
       }
 
+      // Another pawn taken (or none): the log is no longer being put down.
+      if (ui.decoyFor !== ui.selectedId) ui.decoyFor = null;
       const context = { map, ui, refresh: render, say };
       const { cellClass, tokenClass } = overlays(map);
       const painting = ui.tab === "terrain" && !ui.placing;
@@ -274,6 +288,7 @@
             // The scroll stays in sight beside the grid; the tools scroll under it.
             h("div", { class: "map-column" }, [App.mapInitiativePanel.render(context), h("aside", { class: "map-side card", "data-scroll": "side" }, [tabs(), panel(context)])]),
           ]),
+          App.mapEnemyCard.render(context),
         ]),
       );
 
@@ -281,7 +296,9 @@
         const next = container.querySelector('[data-scroll="board"]');
         [next.scrollLeft, next.scrollTop] = offset;
       }
-      container.querySelector('[data-scroll="side"]').scrollTop = sideScroll;
+      window.scrollTo(window.scrollX, pageScroll);
+      const enemyCard = container.querySelector('[data-scroll="enemy"]');
+      if (enemyCard) enemyCard.scrollTop = enemyScroll;
     }
 
     // Redrawing while a button is held down would swallow its click (a text box commits on

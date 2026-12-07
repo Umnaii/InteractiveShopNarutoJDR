@@ -18,13 +18,23 @@
     return h(
       "div",
       {
-        class: ["map-token", `map-token--${token.side}`, token.out && "map-token--out", token.hidden && "map-token--hidden", ...classes].filter(Boolean).join(" "),
-        title: `${token.name} (${sideLabel(token.side)})${token.out ? " · hors combat" : ""}`,
+        class: ["map-token", `map-token--${token.side}`, token.out && "map-token--out", token.hidden && "map-token--hidden", token.cloneOf && "map-token--clone", ...classes].filter(Boolean).join(" "),
+        title: `${token.name} (${sideLabel(token.side)})${token.cloneOf ? " · clone" : ""}${token.out ? " · hors combat" : ""}`,
         draggable: draggable ? "true" : undefined,
         "data-token": token.id,
       },
       h("span", {}, initials(token.name)),
     );
+  }
+
+  /** A substitution log, tagged with its owner's initials; clicks go to its cell. */
+  function decoyElement(owners, classes) {
+    const selected = owners.some((token) => (classes.get(token.id) ?? []).includes("map-token--selected"));
+    const names = owners.map((token) => token.name).join(", ");
+    return h("span", { class: ["map-decoy", `map-decoy--${owners[0].side}`, selected && "map-decoy--selected"].filter(Boolean).join(" "), title: `Substitution de ${names}` }, [
+      "🪵",
+      h("span", { class: "map-decoy__owner" }, initials(owners[0].name) + (owners.length > 1 ? "+" : "")),
+    ]);
   }
 
   /** On the GM's grid: an enemy's eye, to reveal it to the players or to mask it again. */
@@ -37,7 +47,7 @@
   function ghostElement(tokens, classes) {
     const extra = tokens.flatMap((token) => classes.get(token.id) ?? []);
     const label = initials(tokens[0].name) + (tokens.length > 1 ? "+" : "");
-    return h("span", { class: ["map-ghost", `map-ghost--${tokens[0].side}`, ...extra].join(" "), "aria-hidden": "true" }, label);
+    return h("span", { class: ["map-ghost", `map-ghost--${tokens[0].side}`, ...(tokens[0].cloneOf ? ["map-token--clone"] : []), ...extra].join(" "), "aria-hidden": "true" }, label);
   }
 
   /** On the GM's grid, indoors: a room's eye, to open it to the players or to close it. */
@@ -91,8 +101,14 @@
     const tokens = new Map();
     const fallen = new Map(); // names of those out of the fight: their cell is difficult ground
     const elsewhere = new Map(); // tokens on the other floor of a building
+    const decoys = new Map(); // owners of the substitution logs lying on each cell
     for (const token of map.combat.tokens) {
       if (playerMode && token.hidden) continue;
+      // An enemy's log is the GM's secret.
+      if (token.decoy && !(playerMode && token.side === "enemy") && G.inView(map, token.decoy, indoors)) {
+        const at = G.cellKey(token.decoy.x, token.decoy.y);
+        decoys.set(at, [...(decoys.get(at) ?? []), token]);
+      }
       const key = G.cellKey(token.x, token.y);
       if (!G.inView(map, token, indoors)) {
         elsewhere.set(key, [...(elsewhere.get(key) ?? []), token]);
@@ -133,13 +149,15 @@
         const otherFloor = others ? `${inside ? "sur le toit" : "à l'intérieur"} : ${others.map((entry) => entry.name).join(", ")}` : "";
         // A wall's resistance is its creator's successes: not for the players.
         const wallText = wall ? (playerMode ? "mur" : `mur (résistance ${wall.resistance}) : cliquer pour la modifier`) : "";
-        const ground = interior ? `${terrain.label} : ${interior.label}` : terrain.label;
+        const crates = !interior && G.hasCrates(map, x, y);
+        const ground = interior ? `${terrain.label} : ${interior.label}` : crates ? `${terrain.label} : ${App.rules.CRATES.label}` : terrain.label;
         const title = [`${x + 1}, ${y + 1}`, ground, difficult, otherFloor, level ? `niveau ${level}` : "", wallText];
         // The variant mixes the trees and rocks, always the same for a given cell.
         const variant = (x * 7 + y * 13 + x * y) % 5;
         const classes = [
           "map-cell",
           ...(interior ? ["map-cell--room", `map-cell--in-${interior.key}`] : [`map-cell--${terrain.key}`, indoors && "map-cell--outdoor"]),
+          crates && "map-cell--crates",
           `map-cell--v${variant}`,
           dark && "map-cell--unseen", // the GM sees what the players do not know yet
           bodies && "map-cell--bodies",
@@ -168,6 +186,7 @@
               // Beside the token, not in it: it stays sharp on a faded one and is not dragged.
               token && onReveal && token.side === "enemy" ? eyeElement(token) : null,
               others ? ghostElement(others, tokenClass) : null,
+              decoys.has(key) ? decoyElement(decoys.get(key), tokenClass) : null,
               roomEye,
             ],
           ),

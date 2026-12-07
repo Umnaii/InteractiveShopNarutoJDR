@@ -840,6 +840,10 @@ button.budget-chip:hover {
   gap: var(--space-2);
 }
 
+.technique__move {
+  min-width: 44px;
+}
+
 .technique__blocked {
   color: var(--color-danger);
   font-size: 0.82rem;
@@ -2315,6 +2319,42 @@ body.is-print-preview {
   letter-spacing: 0.03em;
 }
 
+/* Second page: the ninja's note, in two columns. */
+.print-sheet + .print-sheet {
+  margin-top: 1rem;
+}
+
+/* An inner box, so that its cqw units are measured on the page itself. */
+.ps-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2cqw;
+  padding: 4cqw;
+}
+
+.ps-note__title {
+  margin: 0;
+  padding-bottom: 1cqw;
+  border-bottom: 0.2cqw solid currentColor;
+  font-family: var(--font-display);
+  font-weight: 400;
+}
+
+.ps-note__body {
+  position: static;
+  flex: 1;
+  min-height: 0;
+  columns: 2;
+  column-gap: 4cqw;
+  column-fill: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  font-weight: 500;
+}
+
 @media (max-width: 600px) {
   .print-preview__bar {
     padding: 0.6rem 1rem;
@@ -2366,6 +2406,12 @@ body.is-print-preview {
     box-shadow: none;
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  .print-preview .print-preview__stage .print-sheet + .print-sheet {
+    margin-top: 0;
+    break-before: page;
+    page-break-before: always;
   }
 }
 
@@ -2498,8 +2544,116 @@ body.is-print-preview {
 }
 
 .enemy-card__actions .btn,
+.enemy-pool__row .btn,
+.enemy-edit .btn,
 .enemies-top .btn {
   min-height: 44px;
+}
+
+/* Dice pools of a card, then the unfolded settings. */
+.enemy-pools,
+.enemy-pool,
+.enemy-edit,
+.enemy-edit__pool {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.enemy-pool__row,
+.enemy-edit__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.enemy-pool__row {
+  align-items: center;
+}
+
+.enemy-edit__row {
+  align-items: flex-end;
+}
+
+.enemy-pool__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-heading);
+  font-weight: 800;
+}
+
+.enemy-pool__value {
+  font-variant-numeric: tabular-nums;
+}
+
+.enemy-pool__row .btn {
+  margin-left: auto;
+}
+
+.enemy-edit,
+.enemy-edit__pool {
+  padding-top: var(--space-3);
+  border-top: 2px dashed var(--color-border, rgba(31, 42, 68, 0.3));
+}
+
+.enemy-edit > :first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.enemy-edit .field {
+  margin: 0;
+}
+
+.enemy-edit select,
+.enemy-edit input[type="text"] {
+  min-height: 44px;
+}
+
+.enemy-edit__new {
+  flex: 1 1 10rem;
+}
+
+.enemy-edit textarea,
+.enemy-edit .field input[type="number"] {
+  width: 100%;
+  min-height: 44px;
+}
+
+.enemy-library {
+  margin-top: var(--space-4);
+}
+
+.technique-menu summary {
+  display: list-item;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  cursor: pointer;
+}
+
+.technique-menu__body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-left: var(--space-4);
+}
+
+.technique-menu__body > .technique-menu__fold {
+  flex-basis: 100%;
+}
+
+.enemy-technique {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 2px dashed var(--color-border, rgba(31, 42, 68, 0.3));
+}
+
+.enemy-technique__text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .enemy-roll {

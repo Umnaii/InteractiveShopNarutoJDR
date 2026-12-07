@@ -40,14 +40,12 @@
   /* The right column grows with the screen: the scroll gets readable there. */
   .map-view { --map-side-width: clamp(27rem, 28vw, 34rem); }
   .map-layout { grid-template-columns: minmax(0, 1fr) var(--map-side-width); }
-  .map-column { position: sticky; top: var(--space-2); max-height: calc(100vh - var(--space-4)); }
-  .map-column > .map-initiative { flex: none; }
-  .map-side { flex: 1; min-height: 12rem; overflow-y: auto; }
 }
 
 /* --- Grid --- */
 
-.map-board-scroll { overflow: auto; max-height: calc(100vh - 6rem); padding: 2px 6px 6px 2px; }
+/* Only the page scrolls up and down; a zoomed grid still slides sideways. */
+.map-board-scroll { overflow: auto; padding: 2px 6px 6px 2px; }
 .map-board {
   /* The whole map fits the screen: the fewer the cells, the bigger they are. */
   --map-fit: clamp(
@@ -96,11 +94,13 @@
 /* Trees and rocks stand on shaded grass and spill over their cell. */
 .map-cell--lightCover { --ground: #7da34e; --texture: url("../img/map/grass.svg"); --tint: linear-gradient(rgba(20, 55, 15, 0.28), rgba(20, 55, 15, 0.28)); --sprite: url("../img/map/tree-1.svg"); --spill: -20%; }
 .map-cell--heavyCover { --ground: #7da34e; --texture: url("../img/map/grass.svg"); --tint: linear-gradient(rgba(115, 95, 65, 0.4), rgba(115, 95, 65, 0.4)); --sprite: url("../img/map/rock-1.svg"); --spill: -6%; }
+/* Crates sit on the ground drawn under them. */
+.map-cell--crates { --sprite: url("../img/map/crates.svg"); --spill: 4%; }
 .map-cell--lightCover.map-cell--v1, .map-cell--lightCover.map-cell--v4 { --sprite: url("../img/map/tree-2.svg"); --spill: -14%; }
 .map-cell--lightCover.map-cell--v2 { --sprite: url("../img/map/tree-3.svg"); --spill: -16%; }
 .map-cell--heavyCover.map-cell--v1, .map-cell--heavyCover.map-cell--v4 { --sprite: url("../img/map/rock-2.svg"); }
 .map-cell--heavyCover.map-cell--v2 { --sprite: url("../img/map/rock-3.svg"); }
-.map-cell--lightCover::before, .map-cell--heavyCover::before, .map-cell--in-table::before, .map-cell--in-crates::before, .map-cell--in-bed::before { position: absolute; inset: var(--spill); z-index: 1; content: ""; pointer-events: none; background: var(--sprite) center / contain no-repeat; }
+.map-cell--lightCover::before, .map-cell--heavyCover::before, .map-cell--crates::before, .map-cell--in-table::before, .map-cell--in-crates::before, .map-cell--in-bed::before { position: absolute; inset: var(--spill); z-index: 1; content: ""; pointer-events: none; background: var(--sprite) center / contain no-repeat; }
 /* Inside a building: its floor, then what the GM drew there. */
 .map-cell--room { --ground: #b98d5b; --texture: url("../img/map/floor.svg"); --edge-light: #34200f; --edge-dark: #34200f; --spill: 4%; }
 .map-cell--in-partition { --ground: #efe5c9; --texture: url("../img/map/partition.svg"); }
@@ -210,6 +210,16 @@
 .map-eye { position: absolute; top: 0; right: 0; z-index: 2; width: clamp(18px, calc(var(--map-cell, 44px) * 0.38), 30px); aspect-ratio: 1; min-width: 0; min-height: 0; padding: 0; border: 2px solid #1c2541; border-radius: 50%; cursor: pointer; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231c2541' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M2 12s3.600-6.500 10-6.500S22 12 22 12s-3.600 6.500-10 6.500S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E") center / 80% no-repeat; }
 .map-eye--off { border-color: #fff; background-color: #1c2541; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M2 12s3.600-6.500 10-6.500S22 12 22 12s-3.600 6.500-10 6.500S2 12 2 12zM4 21 20 3'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E"); }
 .map-eye:hover { transform: scale(1.2); }
+/* A clone: same disc and initials as the original, ringed with chakra and stamped 分. */
+.map-token--clone { position: relative; outline: 2px dashed #5fe3ff; outline-offset: 0; background-image: radial-gradient(circle, transparent 35%, rgba(150, 236, 255, 0.7) 100%); }
+.map-token--clone::before { content: "分"; position: absolute; right: -3px; bottom: -3px; z-index: 1; display: flex; align-items: center; justify-content: center; width: 48%; aspect-ratio: 1; border: 1px solid #0b4f63; border-radius: 50%; background: #bdf3ff; color: #0b4f63; font-size: 0.75em; line-height: 1; }
+.map-ghost.map-token--clone { position: absolute; }
+/* A substitution log: in a corner of its cell, still seen under a pawn, never clicked itself. */
+.map-decoy { position: absolute; right: 0; bottom: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; pointer-events: none; font-size: calc(var(--map-cell, 34px) * 0.45); line-height: 1; filter: drop-shadow(0 0 2px #000); }
+.map-decoy__owner { padding: 0 2px; border-radius: 3px; color: #fff; font-size: calc(var(--map-cell, 34px) * 0.2); font-weight: 700; line-height: 1.2; }
+.map-decoy--ally .map-decoy__owner { background: #1f5fbf; }
+.map-decoy--enemy .map-decoy__owner { background: #c0302a; }
+.map-decoy--selected { filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 3px #f28a1a); }
 .map-token--selected { box-shadow: 0 0 0 3px #111; }
 .map-token--from { box-shadow: 0 0 0 3px #111, 0 0 0 6px #fff; }
 .map-token--to { box-shadow: 0 0 0 3px #f28a1a, 0 0 0 5px #111; }
@@ -261,6 +271,16 @@
 .map-initiative h3 { margin: 0 0 var(--space-2); text-align: center; }
 .map-initiative > .map-row { justify-content: center; margin: var(--space-1) 0; }
 .map-initiative .field-hint, .map-initiative .notice { margin: var(--space-1) 0; text-align: center; }
+
+/* --- Enemy sheet of the selected pawn, in the bottom left corner (GM only) --- */
+
+.map-enemy-card { position: fixed; left: var(--space-4); bottom: var(--space-4); z-index: 40; width: min(380px, calc(100vw - 2 * var(--space-4))); max-height: calc(100vh - 2 * var(--space-4)); overflow-y: auto; overscroll-behavior: contain; padding: 0; box-shadow: var(--shadow-md); }
+.map-enemy-card__head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-3); background: var(--color-surface); border: 0; border-radius: var(--radius-lg); font: inherit; text-align: left; cursor: pointer; }
+.map-enemy-card.is-open .map-enemy-card__head { border-bottom: 1px solid var(--color-border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.map-enemy-card__arrow { width: 1em; }
+.map-enemy-card__name { flex: 1; min-width: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.map-enemy-card__vit { flex-shrink: 0; font-size: 0.9em; opacity: 0.8; }
+.map-enemy-card__body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); }
 
 /* A window on img/round-combat.png: the sheet under it is moved to show one or both strips.
    The ratio keeps the room while the picture loads, so the page does not jump. */

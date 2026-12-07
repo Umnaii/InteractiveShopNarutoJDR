@@ -1,0 +1,10 @@
+{
+  "format": "shinobi-enemy-group",
+  "version": 1,
+  "exportedAt": "2026-11-01T18:00:00.000Z",
+  "group": { "name": "TEST ancien format" },
+  "enemies": [
+    { "name": "TEST Banji", "kind": "second", "tier": "", "dice": 5, "auto": 0, "vitality": { "current": 3, "max": 3 } },
+    { "name": "TEST Porte-gourdins", "kind": "figurants", "tier": "", "dice": 6, "auto": 0, "vitality": { "current": 6, "max": 6 } }
+  ]
+}

@@ -100,7 +100,7 @@
   const STARTING_TECHNIQUES = [
     { name: "Henge – Métamorphose", art: "genjutsu", rank: "E" },
     { name: "Kawarimi – Substitution", art: "ninjutsu", rank: "E" },
-    { name: "Bunshin – Clone", art: "genjutsu", rank: "E" },
+    { name: "Bunshin – Clone", art: "ninjutsu", rank: "E" },
   ];
 
   /** The six aspect categories, two fields each (p. 40-41). */

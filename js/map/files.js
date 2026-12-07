@@ -47,6 +47,12 @@
   }
   const LEVEL_CHARS = new Set(Array.from({ length: R.GRID.maxLevel + 1 }, (_, level) => String(level)));
 
+  /** The substitution log a character has put down, or null (also when off the map). */
+  function normalizeDecoy(raw, width, height) {
+    const ok = isObject(raw) && Number.isInteger(raw.x) && Number.isInteger(raw.y) && raw.x >= 0 && raw.y >= 0 && raw.x < width && raw.y < height;
+    return ok ? { x: raw.x, y: raw.y, inside: raw.inside === true } : null;
+  }
+
   /** Also reads the tokens of the former, rules-driven map (vitality, initiative). */
   function normalizeToken(raw, width, height) {
     if (!isObject(raw)) return null;
@@ -59,6 +65,11 @@
       y: int(raw.y, 0, height - 1, 0),
       inside: raw.inside === true,
       hidden: raw.hidden === true,
+      // The sheet of the "Ennemis" page behind the pawn ("" = none).
+      enemyId: text(raw.enemyId, "", 80),
+      // The id of the character this pawn is a clone of ("" = not a clone).
+      cloneOf: text(raw.cloneOf, "", 80),
+      decoy: normalizeDecoy(raw.decoy, width, height),
       out: raw.out === true || (typeof raw.vitality === "number" && raw.vitality <= 0),
       piles: [...new Set(piles)].sort((a, b) => b - a),
     };
@@ -86,7 +97,8 @@
     const terrain = normalizeGrid(source.terrain, width, height, TERRAIN_CHARS, ".");
     const combat = normalizeCombat(source.combat, width, height);
     // "Inside" only means something on a building.
-    for (const thing of [...combat.walls, ...combat.tokens]) thing.inside = thing.inside && terrain[thing.y][thing.x] === BUILDING_CHAR;
+    const decoys = combat.tokens.map((token) => token.decoy).filter(Boolean);
+    for (const thing of [...combat.walls, ...combat.tokens, ...decoys]) thing.inside = thing.inside && terrain[thing.y][thing.x] === BUILDING_CHAR;
     return {
       id: text(source.id, "", 80) || newId("map"),
       name: text(source.name, "Carte sans nom"),
@@ -95,6 +107,8 @@
       terrain,
       levels: normalizeGrid(source.levels, width, height, LEVEL_CHARS, "0"),
       interior: normalizeGrid(source.interior, width, height, INTERIOR_CHARS, "."),
+      // Outdoor crates ("1"), on top of the terrain.
+      crates: normalizeGrid(source.crates, width, height, new Set([".", "1"]), "."),
       // The cells inside the buildings that the players have discovered ("1").
       explored: normalizeGrid(source.explored, width, height, new Set([".", "1"]), "."),
       combat,
@@ -112,7 +126,7 @@
       version: VERSION,
       type,
       exportedAt: now.toISOString(),
-      map: { name: map.name, width: map.width, height: map.height, terrain: [...map.terrain], levels: [...map.levels], interior: [...map.interior] },
+      map: { name: map.name, width: map.width, height: map.height, terrain: [...map.terrain], levels: [...map.levels], interior: [...map.interior], crates: [...map.crates] },
     };
     // A blank map is exported with nothing discovered yet.
     if (type === "combat") {
@@ -156,6 +170,8 @@
     if (!rowsOk(source.levels, LEVEL_CHARS)) return fail("Fichier invalide : niveaux de hauteur incorrects.");
     // Absent from the files made before buildings had an inside.
     if (source.interior !== undefined && !rowsOk(source.interior, INTERIOR_CHARS)) return fail("Fichier invalide : intérieurs incorrects.");
+
+    if (source.crates !== undefined && !rowsOk(source.crates, new Set([".", "1"]))) return fail("Fichier invalide : caisses incorrectes.");
 
     if (data.type === "combat") {
       const combat = data.combat;
