@@ -311,6 +311,7 @@
       const before = C.creationBudget(sheet, profile.rank).pa.remaining;
 
       if (typeof patch.name === "string") technique.name = patch.name.slice(0, 120);
+      if (typeof patch.description === "string") technique.description = patch.description.slice(0, 2000);
       if (C.ART_KEYS.includes(patch.art)) technique.art = patch.art;
       if (R.TECHNIQUE_RANKS.some((rank) => rank.key === patch.rank)) technique.rank = patch.rank;
       if (R.MASTERY_LEVELS.some((level) => level.key === patch.mastery)) technique.mastery = patch.mastery;

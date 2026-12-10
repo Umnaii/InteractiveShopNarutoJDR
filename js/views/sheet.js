@@ -933,8 +933,45 @@
       );
     }
 
+    // Techniques whose description box is open (kept across view rebuilds).
+    const openDescriptions = new Set();
+
+    /** "Descriptif" button + its collapsible note box for one technique. */
+    function descriptionToggle(profile, technique) {
+      const boxId = `tech-desc-${technique.id}`;
+      const box = h("div", { class: "technique__description field", hidden: !openDescriptions.has(technique.id) }, [
+        h("label", { for: boxId }, "Descriptif de la technique"),
+        textField(
+          { value: technique.description ?? "", focusKey: boxId, multiline: true, commit: (value) => S.updateTechnique(profile.id, technique.id, { description: value }) },
+          { id: boxId, maxlength: "2000", placeholder: "Effet, portée, conditions, notes…" },
+        ),
+      ]);
+      const button = h(
+        "button",
+        {
+          class: "btn btn--sm",
+          type: "button",
+          "aria-expanded": String(!box.hidden),
+          "aria-controls": boxId,
+          "data-focus-key": `tech-desc-btn-${technique.id}`,
+          onClick: () => {
+            box.hidden = !box.hidden;
+            button.setAttribute("aria-expanded", String(!box.hidden));
+            if (box.hidden) openDescriptions.delete(technique.id);
+            else {
+              openDescriptions.add(technique.id);
+              box.querySelector("textarea")?.focus();
+            }
+          },
+        },
+        technique.description ? "Descriptif ✎" : "Descriptif",
+      );
+      return { button, box };
+    }
+
     function buildTechniqueRow(ctx, technique) {
       const { profile, sheet, isCreation } = ctx;
+      const description = descriptionToggle(profile, technique);
       const info = C.techniqueInfo(sheet, technique);
       const upgrade = C.masteryUpgrade(technique);
       const canUpgrade = !isCreation && !upgrade.blocked && C.canAfford(sheet, upgrade);
@@ -1007,11 +1044,13 @@
                 `Maîtrise → ${C.masteryLevel(upgrade.target).label} (${upgrade.cost} PA)`,
               )
             : null,
+          description.button,
           moveButton(ctx, technique, -1),
           moveButton(ctx, technique, 1),
           h("button", { class: "btn btn--sm btn--ghost", type: "button", "data-focus-key": `tech-del-${technique.id}`, onClick: () => confirmRemoveTechnique(profile, technique) }, "Supprimer"),
           blockedReason ? h("span", { class: "technique__blocked" }, blockedReason) : null,
         ]),
+        description.box,
       ]);
     }
 

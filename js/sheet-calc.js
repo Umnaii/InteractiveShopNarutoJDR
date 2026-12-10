@@ -169,7 +169,7 @@
    * @returns {Technique}
    */
   function createTechnique(fields) {
-    return { id: generateSheetId("tech"), name: "", art: "ninjutsu", rank: "E", mastery: "D", element: "", origin: "play", ...fields };
+    return { id: generateSheetId("tech"), name: "", art: "ninjutsu", rank: "E", mastery: "D", element: "", description: "", origin: "play", ...fields };
   }
 
   /**
@@ -212,6 +212,7 @@
       rank: RANK_KEYS.includes(raw.rank) ? raw.rank : "E",
       mastery: MASTERY_KEYS.includes(raw.mastery) ? raw.mastery : "D",
       element,
+      description: cleanString(raw.description, 2000),
       origin: ORIGINS.includes(raw.origin) ? raw.origin : "play",
     };
   }
