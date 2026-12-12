@@ -176,7 +176,12 @@
         choices.map((choice) => h("option", { value: choice.value, disabled: choice.disabled }, choice.label)),
       );
       select.value = value;
-      select.addEventListener("change", () => onChange(select.value));
+      select.addEventListener("change", () => {
+        // The browser's dropdown swallows the pointerup: without this the rebuild would wait for the next click.
+        pointerDown = false;
+        renderPending = false;
+        onChange(select.value);
+      });
       return select;
     }
 
