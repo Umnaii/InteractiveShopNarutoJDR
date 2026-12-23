@@ -747,6 +747,53 @@
     });
   }
 
+  // --- Free consumables (manual counter) ---
+
+  /**
+   * Add a free consumable by hand.
+   * @param {string} profileId
+   * @param {{name: string, quantity: number}} fields
+   * @returns {{ok: boolean, message?: string}}
+   */
+  function addConsumable(profileId, fields) {
+    return updateSheet(profileId, (sheet) => {
+      const name = String(fields.name ?? "").trim();
+      if (!name) return { ok: false, message: "Donnez un nom au consommable." };
+      sheet.consumables.push({
+        id: C.generateSheetId("conso"),
+        name: name.slice(0, 120),
+        quantity: Math.max(0, Math.min(999, Math.round(Number(fields.quantity) || 0))),
+      });
+    });
+  }
+
+  /**
+   * Change the manual counter of a free consumable (never below 0).
+   * @param {string} profileId
+   * @param {string} consumableId
+   * @param {number} delta
+   * @returns {{ok: boolean, message?: string}}
+   */
+  function adjustConsumable(profileId, consumableId, delta) {
+    return updateSheet(profileId, (sheet) => {
+      const entry = sheet.consumables.find((item) => item.id === consumableId);
+      if (!entry) return { ok: false, message: "Consommable introuvable." };
+      entry.quantity = Math.max(0, Math.min(999, entry.quantity + delta));
+    });
+  }
+
+  /**
+   * Remove a free consumable.
+   * @param {string} profileId
+   * @param {string} consumableId
+   * @returns {{ok: boolean, message?: string}}
+   */
+  function removeConsumable(profileId, consumableId) {
+    return updateSheet(profileId, (sheet) => {
+      sheet.consumables = sheet.consumables.filter((item) => item.id !== consumableId);
+    });
+  }
+
   // --- Dice history and initiative ---
 
   /**
@@ -819,6 +866,9 @@
     setKekkeiGenkai,
     addCustomItem,
     removeCustomItem,
+    addConsumable,
+    adjustConsumable,
+    removeConsumable,
     recordRoll,
     setInitiative,
   };

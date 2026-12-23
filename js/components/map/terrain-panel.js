@@ -23,13 +23,19 @@
     const brushButton = (label, brush, extra, hint) =>
       h("button", { type: "button", class: "map-brush", "aria-pressed": String(isBrush(brush)), "data-focus-key": `brush-${label}`, onClick: () => pick(brush) }, [extra ?? null, h("span", {}, [label, hint ? h("small", {}, hint) : null])]);
     const swatch = (key, text) => h("span", { class: `map-swatch map-cell--${key}`, "aria-hidden": "true" }, text);
-    // The same resistance as in "Zones et murs".
-    const setResistance = (resistance) => {
-      ui.zone.resistance = resistance;
+    // The same resistance and wear as in "Zones et murs".
+    const setWall = (patch) => {
+      Object.assign(ui.zone, patch);
       refresh();
     };
 
-    const wallStepper = () => (ui[slot].wall ? stepper("Résistance du mur", ui.zone.resistance, setResistance, { min: 1, key: "brush-resistance" }) : null);
+    const wallStepper = () =>
+      ui[slot].wall
+        ? h("div", {}, [
+            stepper("Résistance du mur", ui.zone.resistance, (resistance) => setWall({ resistance }), { min: 1, key: "brush-resistance" }),
+            stepper("Usure par tour", ui.zone.decay, (decay) => setWall({ decay }), { min: 0, max: R.WALL.maxDecay, key: "brush-decay", shown: ui.zone.decay || "aucune" }),
+          ])
+        : null;
 
     if (ui.indoors) {
       const inSwatch = (key, text) => h("span", { class: `map-swatch map-cell--room map-cell--in-${key}`, "aria-hidden": "true" }, text);

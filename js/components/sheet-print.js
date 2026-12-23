@@ -289,6 +289,7 @@
       entries.push(entry.quantity > 1 ? `${item.name} ×${entry.quantity}` : item.name);
     }
     for (const item of sheet.customItems) entries.push(item.name || "Objet sans nom");
+    for (const item of sheet.consumables ?? []) entries.push(item.quantity > 1 ? `${item.name || "Consommable"} ×${item.quantity}` : item.name || "Consommable");
     entries.push(`Bourse : ${formatRyo(profile.balance)}`);
 
     // Fill the bars evenly by length, keeping the order.

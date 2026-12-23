@@ -67,8 +67,8 @@
     { key: "difficult", char: "d", label: "Difficile", hint: "boue" },
   ];
 
-  /** Technique walls. */
-  const WALL = { defaultResistance: 3 };
+  /** Technique walls. `maxDecay`: most a wall may lose by itself at each new turn (0 = it does not wear). */
+  const WALL = { defaultResistance: 3, maxDecay: 99 };
 
   // --- Distances ---
 
@@ -96,6 +96,42 @@
     { key: "vast", label: "Vaste", size: 9 },
   ];
 
+  // --- Lasting effects ---
+
+  /**
+   * What stays on the map for a number of turns: a zone attack or difficult ground, laid on
+   * cells or attached to a pawn. The count goes down by one at each new turn and the effect
+   * is gone at 0. `looks` give the drawing and its animation (css/map.css, `.map-fx--<key>`);
+   * `icon` is also what floats over the cells.
+   */
+  const EFFECTS = {
+    duration: { default: 3, min: 1, max: 99 },
+    /** No more than this many on one map. */
+    maxPerMap: 100,
+    kinds: [
+      { key: "attack", label: "Attaque de zone" },
+      { key: "difficult", label: "Terrain difficile" },
+    ],
+    looks: [
+      { key: "fire", kind: "attack", label: "Feu", icon: "🔥" },
+      { key: "water", kind: "attack", label: "Eau", icon: "💧" },
+      { key: "lightning", kind: "attack", label: "Foudre", icon: "⚡" },
+      { key: "wind", kind: "attack", label: "Vent", icon: "🌪️" },
+      { key: "earth", kind: "attack", label: "Terre", icon: "🪨" },
+      { key: "poison", kind: "attack", label: "Poison", icon: "☠️" },
+      { key: "chakra", kind: "attack", label: "Chakra", icon: "🌀" },
+      { key: "mud", kind: "difficult", label: "Boue", icon: "🟤" },
+      { key: "ice", kind: "difficult", label: "Glace", icon: "❄️" },
+      { key: "thorns", kind: "difficult", label: "Ronces", icon: "🌿" },
+    ],
+    /** How far around its pawn an effect attached to it reaches, in cells. */
+    reach: [
+      { radius: 0, label: "Sur le pion seulement" },
+      { radius: 1, label: "Autour de lui (3 × 3)" },
+      { radius: 2, label: "Large (5 × 5)" },
+    ],
+  };
+
   // --- Initiative ---
 
   /** `trackSize`: columns of the initiative scroll (img/round-combat.png). */
@@ -115,6 +151,7 @@
     HEIGHT,
     PINCER_DICE,
     ZONES,
+    EFFECTS,
     INITIATIVE,
   };
 })();

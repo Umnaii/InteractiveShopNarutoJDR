@@ -124,8 +124,10 @@ dé n'est lancé : cela se fait à la table ou depuis les fiches.
    rounds 13 à 24 apparaissent avec « Voir 13 à 24 », ou seuls dès qu'ils servent.
    « Round suivant » descend le rouleau, « Nouveau tour » repart du premier en gardant la
    répartition, « Reset » revient au tour 1 avec un rouleau vide. Sous le rouleau, chaque
-   ennemi a son jeton (le choisir, puis cliquer ses rounds). Chez les joueurs, un round
-   ennemi (dévoilé) n'apparaît que lorsque « Round suivant » l'atteint.
+   ennemi a son jeton (le choisir, puis cliquer ses rounds). Chez les joueurs, les rounds
+   ennemis n'apparaissent jamais ; « Round suivant » (conteur comme joueurs) s'arrête sur
+   les seuls rounds des personnages joueurs. Les rounds ennemis sautés clignotent en rouge
+   chez le conteur jusqu'à son prochain « Round suivant » (ou « ✔ joué »).
 6. **↶ Annuler** revient sur la dernière manipulation, y compris celles des joueurs (liste
    oubliée au rechargement).
 7. **Écran joueurs** : ouvre la vue des joueurs dans un onglet ; le glisser sur le second

@@ -2,7 +2,7 @@
  * Route "/map": the battle map. Holds what is only on screen (selection, open panel), draws
  * the grid and turns clicks and drags into changes: tokens move wherever one wants.
  * Plain script: attaches its API to the shared App namespace as App.mapView.
- * Depends on App.dom, App.state, App.maps, App.combat, App.grid and the
+ * Depends on App.dom, App.state, App.maps, App.combat, App.grid, App.effects and the
  * js/components/map/* panels.
  */
 
@@ -30,6 +30,9 @@
     indoors: false, // looking inside the buildings rather than at their roofs
     measure:{ aId: null, bId: null },
     zone: App.mapZonePanel.newState(),
+    effect: App.mapEffectPanel.newDraft(), // the lasting effect about to be laid (zone or pawn)
+    fxFocus: null, // id of the effect shown on the grid from its line in the list
+    fxLink: "", // id of the character the next effect laid from "Zones et murs" is tied to ("" = the template)
     message: "",
     roundMessage: "",
   });
@@ -70,6 +73,14 @@
       }
       if (ui.tab === "zones") for (const cell of App.mapZonePanel.cells(map, ui.zone)) cellClass.set(G.cellKey(cell.x, cell.y), ["map-cell--zone"]);
       if (ui.tab === "pawns" && ui.wall) cellClass.set(G.cellKey(ui.wall.x, ui.wall.y), ["map-cell--chosen"]);
+      // An effect picked in a list: its cells are ringed, on the floor being looked at.
+      const picked = map.combat.effects.find((effect) => effect.id === ui.fxFocus);
+      if (!picked) ui.fxFocus = null;
+      for (const cell of picked ? App.effects.cellsOf(map, picked) : []) {
+        if (cell.inside !== G.spot(map, cell.x, cell.y, ui.indoors).inside) continue;
+        const key = G.cellKey(cell.x, cell.y);
+        cellClass.set(key, [...(cellClass.get(key) ?? []), "map-cell--chosen"]);
+      }
       return { cellClass, tokenClass };
     }
 
@@ -161,7 +172,7 @@
       // Indoors, the pencil only draws inside the buildings.
       const cells = crossed.map((cell) => spotAt(cell.x, cell.y)).filter((cell) => !ui.indoors || cell.inside);
       const chosen = ui.indoors ? ui.insideBrush : ui.brush;
-      const brush = chosen.wall ? { wall: ui.zone.resistance } : chosen;
+      const brush = chosen.wall ? { wall: ui.zone.resistance, decay: ui.zone.decay } : chosen;
       // One stroke, one undo step.
       if (cells.length && App.maps.paint(cells, brush, !stroke.recorded)) stroke.recorded = true;
     }
