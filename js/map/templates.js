@@ -63,5 +63,21 @@
     return { free, blocked };
   }
 
-  App.templates = { ORIENTATIONS, cells, placeKey, tokensIn, wallCells };
+  /**
+   * One turn goes by: each wall that wears (`decay` > 0) loses that much resistance, and falls
+   * when nothing is left. A wall that does not wear stays as it is.
+   * @returns {{kept: object[], fallen: object[]}}
+   */
+  function wear(walls) {
+    const kept = [];
+    const fallen = [];
+    for (const wall of walls) {
+      if (!wall.decay) kept.push(wall);
+      else if (wall.resistance > wall.decay) kept.push({ ...wall, resistance: wall.resistance - wall.decay });
+      else fallen.push(wall);
+    }
+    return { kept, fallen };
+  }
+
+  App.templates = { ORIENTATIONS, cells, placeKey, tokensIn, wallCells, wear };
 })();

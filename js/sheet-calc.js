@@ -169,7 +169,7 @@
    * @returns {Technique}
    */
   function createTechnique(fields) {
-    return { id: generateSheetId("tech"), name: "", art: "ninjutsu", rank: "E", mastery: "D", element: "", origin: "play", ...fields };
+    return { id: generateSheetId("tech"), name: "", art: "ninjutsu", rank: "E", mastery: "D", element: "", description: "", origin: "play", ...fields };
   }
 
   /**
@@ -198,6 +198,7 @@
       earned: { px: 0, pa: 0 },
       spending: [],
       customItems: [],
+      consumables: [],
       rolls: [],
       initiative: { total: null, die: null, bonus: null, piles: [] },
     };
@@ -212,6 +213,7 @@
       rank: RANK_KEYS.includes(raw.rank) ? raw.rank : "E",
       mastery: MASTERY_KEYS.includes(raw.mastery) ? raw.mastery : "D",
       element,
+      description: cleanString(raw.description, 2000),
       origin: ORIGINS.includes(raw.origin) ? raw.origin : "play",
     };
   }
@@ -235,6 +237,15 @@
       dice: clampInt(raw.dice, 0, 9, 0),
       successes: clampInt(raw.successes, 0, 9, 0),
       legendary: Boolean(raw.legendary),
+    };
+  }
+
+  /** Free consumable added by hand, with a manual counter. */
+  function normalizeConsumable(raw) {
+    return {
+      id: typeof raw.id === "string" && raw.id ? raw.id : generateSheetId("conso"),
+      name: cleanString(raw.name, 120),
+      quantity: clampInt(raw.quantity, 0, 999, 0),
     };
   }
 
@@ -307,6 +318,7 @@
       earned: { px: clampInt(src.earned?.px, 0, 99999, 0), pa: clampInt(src.earned?.pa, 0, 99999, 0) },
       spending: Array.isArray(src.spending) ? src.spending.filter(isObject).map(normalizeSpending) : [],
       customItems: Array.isArray(src.customItems) ? src.customItems.filter(isObject).map(normalizeCustomItem) : [],
+      consumables: Array.isArray(src.consumables) ? src.consumables.filter(isObject).map(normalizeConsumable) : [],
       rolls: Array.isArray(src.rolls) ? src.rolls.filter(isObject).slice(0, R.ROLL_HISTORY_SIZE).map(normalizeRoll) : [],
       initiative: {
         total: src.initiative?.total === null || src.initiative?.total === undefined ? null : clampInt(src.initiative.total, 0, 999, null),

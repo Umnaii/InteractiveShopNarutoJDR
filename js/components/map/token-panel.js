@@ -1,10 +1,11 @@
 /**
  * "Pions" panel: add tokens (a name and a side, nothing else): the players (profiles of
  * this browser or their exported files), an enemy group of the "Ennemis" page (picked
- * directly or from its exported file), or any name; and change the selected ones.
+ * directly or from its exported file), or any name; and change the selected ones, to which
+ * a lasting effect can be attached.
  * Plain script: attaches its API to the shared App namespace as App.mapTokenPanel.
  * Depends on App.dom, App.state, App.combat, App.profiles, App.enemies, App.profileTransfer,
- * App.mapWidgets.
+ * App.mapWidgets, App.mapEffectPanel.
  */
 
 (function () {
@@ -171,6 +172,20 @@
     ]);
   }
 
+  /**
+   * The selected pawn's lasting effects: attach one (a flame, a poison, an aura: it follows the
+   * pawn), then adjust its counter or end it.
+   */
+  function lasting(token, { map, ui, refresh, say }) {
+    const carried = map.combat.effects.filter((effect) => effect.tokenId === token.id);
+    return h("fieldset", { class: "map-fieldset" }, [
+      h("legend", {}, `Effet durable sur ${token.name}`),
+      App.mapEffectPanel.gmForm({ ui, refresh }, { reach: true }),
+      button("✨ Attacher au pion", () => (C.createEffect({ ...ui.effect, tokenId: token.id }) ? undefined : say("Impossible d'attacher l'effet (trop d'effets sur la carte).")), { primary: true, key: "pawn-fx-attach" }),
+      carried.length ? App.mapEffectPanel.gmList(map, carried, { ui, refresh }) : h("p", { class: "field-hint" }, "Aucun effet sur ce pion."),
+    ]);
+  }
+
   /** @param {{map: object, ui: object, refresh: () => void, say: (message: string) => void}} context */
   function render({ map, ui, refresh, say }) {
     if (ui.multi) return several({ map, ui, refresh });
@@ -246,6 +261,7 @@
             : null,
         ]),
         substitution(token, { ui, refresh, say }),
+        lasting(token, { map, ui, refresh, say }),
         button("Retirer de la carte", () => C.removeToken(token.id), { danger: true, key: "pawn-remove" }),
         h("p", { class: "field-hint" }, "Clique une case pour le déplacer. Reclique le pion pour le lâcher."),
       ]);

@@ -4,7 +4,7 @@
 
 (function () {
   "use strict";
-  const { grid: G, sight: S, templates: T, mapFiles: F, history: H } = App;
+  const { grid: G, sight: S, templates: T, mapFiles: F, history: H, effects: E } = App;
 
   const results = [];
   const check = (name, actual, expected) => {
@@ -54,11 +54,10 @@
     C.togglePile(sayo, 2);
     C.togglePile(tok("Bandit").id, 6);
     C.togglePile(tok("Bandit").id, 3);
-    check("ennemi masqué avant le premier round", C.visiblePiles(current.combat, tok("Bandit")), []);
     C.advanceRound();
-    check("premier round : le plus haut", [current.combat.round, C.visiblePiles(current.combat, tok("Bandit"))], [6, [6]]);
-    C.advanceRound();
-    C.advanceRound();
+    check("premier round : le plus haut d'un allié (le 6 ennemi est sauté)", [current.combat.round, C.pendingFoeRounds(current.combat)], [4, [6]]);
+    C.foesPlayed(6);
+    check("round ennemi joué", C.pendingFoeRounds(current.combat), []);
     C.advanceRound();
     check("on descend les rounds", current.combat.round, 2);
     check("plus rien après le dernier", C.advanceRound(), false);
@@ -127,6 +126,73 @@
     shown = F.normalizeMap(current);
     check("un joueur se substitue des deux côtés", [C.players.substitute(dessus), mine().x, shown.combat.tokens.find((token) => token.id === dessus).decoy], [true, 0, null]);
 
+    // --- Effets durables ---
+    const fx = () => current.combat.effects;
+    const zone = T.cells(current, { shape: "square", zone: "medium", x: 8, y: 2 });
+    check("un effet se pose sur des cases", [C.createEffect({ kind: "attack", look: "fire", remaining: 3, cells: zone }), fx().length, fx()[0].remaining], [true, 1, 3]);
+    const fire = fx()[0];
+    check("un aspect qui n'existe pas pour ce genre revient au premier", [C.createEffect({ kind: "difficult", look: "fire", remaining: 2, cells: [{ x: 0, y: 11, inside: false }] }), fx().at(-1).look], [true, "mud"]);
+    check("pas de terrain difficile dans une cloison", C.createEffect({ kind: "difficult", look: "mud", remaining: 2, cells: [{ x: 3, y: 8, inside: true }] }), false);
+    check("durée remise dans les bornes", [C.createEffect({ kind: "attack", look: "chakra", remaining: 500, cells: [{ x: 6, y: 6, inside: false }] }), fx().at(-1).remaining], [true, App.rules.EFFECTS.duration.max]);
+    C.dissipateEffect(fx().at(-1).id);
+    const bandit = tok("Bandit");
+    C.createEffect({ kind: "attack", look: "poison", remaining: 2, tokenId: bandit.id, radius: 1 });
+    const poison = fx().at(-1);
+    check("un effet sur un pion couvre le carré autour de lui", E.cellsOf(current, poison).length, 9);
+    C.move(bandit.id, 11, 0);
+    check("il suit le pion (et reste dans la carte)", E.cellsOf(current, poison).length, 4);
+    check("le compteur se corrige", [C.setEffectTurns(fire.id, 2), fx()[0].remaining], [true, 2]);
+    check("pas de compteur à 0, ni inchangé", [C.setEffectTurns(fire.id, 0), C.setEffectTurns(fire.id, 2)], [false, false]);
+    const turn = current.combat.turn;
+    C.newTurn();
+    check("un nouveau tour retire 1 à chaque compteur", [current.combat.turn, fx().map((effect) => effect.remaining)], [turn + 1, [1, 1, 1]]);
+    C.newTurn();
+    check("à la fin du compteur, l'effet disparaît", fx().length, 0);
+    C.undo();
+    check("annuler rend les effets et leur compteur", fx().map((effect) => effect.remaining), [1, 1, 1]);
+    check("tick : ce qui est au dernier tour est fini", [E.tick([{ remaining: 1 }, { remaining: 3 }]).kept, E.tick([{ remaining: 1 }, { remaining: 3 }]).ended], [[{ remaining: 2 }], [{ remaining: 1 }]]);
+    const secret = tok("Embuscade");
+    C.createEffect({ kind: "attack", look: "fire", remaining: 2, tokenId: secret.id });
+    check("l'effet d'un pion masqué reste secret pour les joueurs", [fx().some((effect) => effect.tokenId === secret.id), E.visibleToPlayers(current).some((effect) => effect.tokenId === secret.id)], [true, false]);
+    shown = F.normalizeMap(current);
+    const before = fx().length;
+    check("un joueur pose un effet des deux côtés", [C.players.createEffect({ kind: "attack", look: "water", remaining: 2, cells: [{ x: 9, y: 9, inside: false }] }), fx().length, shown.combat.effects.some((effect) => effect.id === fx().at(-1).id)], [true, before + 1, true]);
+    check("et le corrige des deux côtés", [C.players.setEffectTurns(fx().at(-1).id, 5), fx().at(-1).remaining, shown.combat.effects.at(-1).remaining], [true, 5, 5]);
+    // Lier un effet à un personnage, quel qu'il soit
+    const sayoId = tok("Sayo").id;
+    const effectOf = (id) => fx().find((effect) => effect.id === id);
+    check("un effet se lie à n'importe quel personnage", [C.linkEffect(fire.id, sayoId), effectOf(fire.id).tokenId === sayoId, effectOf(fire.id).radius, effectOf(fire.id).cells], [true, true, 1, []]);
+    check("lié, il suit le personnage (ici dans un coin)", E.cellsOf(current, effectOf(fire.id)).length, 4);
+    check("on change la portée", [C.linkEffect(fire.id, sayoId, 0), effectOf(fire.id).radius, C.linkEffect(fire.id, sayoId, 0)], [true, 0, false]);
+    check("pas de lien avec un personnage qui n'existe pas", C.linkEffect(fire.id, "personne"), false);
+    check("on le délie : il reste là où il était", [C.linkEffect(fire.id, ""), effectOf(fire.id).tokenId, effectOf(fire.id).cells.length], [true, "", 1]);
+    C.linkEffect(fire.id, sayoId, 1);
+    shown = F.normalizeMap(current);
+    check("un joueur lie un effet des deux côtés", [C.players.linkEffect(fire.id, sayoId, 0), effectOf(fire.id).radius, shown.combat.effects.find((effect) => effect.id === fire.id).radius], [true, 0, 0]);
+    check("export puis import gardent les effets", F.parseMap(JSON.stringify(F.exportMap(current, "combat"))).map.combat.effects, F.normalizeMap(current).combat.effects);
+    C.removeToken(bandit.id);
+    check("un effet attaché disparaît avec son pion", F.normalizeMap(current).combat.effects.some((effect) => effect.tokenId === bandit.id), false);
+    check("dissiper termine l'effet", [C.dissipateEffect(fire.id), fx().some((effect) => effect.id === fire.id)], [true, false]);
+
+    // --- Murs qui s'usent ---
+    const worn = [{ x: 3, y: 10, inside: false }, { x: 4, y: 10, inside: false }];
+    check("un mur qui s'use garde son usure", [C.createWalls(worn, 5, 2), current.combat.walls.map((wall) => [wall.resistance, wall.decay])], [true, [[5, 2], [5, 2]]]);
+    C.createWalls([{ x: 6, y: 10, inside: false }], 4);
+    check("sans précision, un mur ne s'use pas", current.combat.walls.at(-1).decay, 0);
+    check("l'usure survit à l'export", F.parseMap(JSON.stringify(F.exportMap(current, "combat"))).map.combat.walls.map((wall) => wall.decay), [2, 2, 0]);
+    check("wear : ce qui s'use perd sa part, ce qui tombe est compté", [T.wear([{ resistance: 3, decay: 1 }, { resistance: 3, decay: 0 }, { resistance: 1, decay: 1 }])], [{ kept: [{ resistance: 2, decay: 1 }, { resistance: 3, decay: 0 }], fallen: [{ resistance: 1, decay: 1 }] }]);
+    C.newTurn();
+    check("à chaque tour, le mur s'use tout seul (pas les autres)", current.combat.walls.map((wall) => wall.resistance), [3, 3, 4]);
+    check("on remet de la résistance à la main", [C.changeResistance([worn[0]], 2), G.wallAt(current, 3, 10, false).resistance], [true, 5]);
+    check("on règle l'usure d'un mur", [C.setWallDecay([worn[1]], 1), G.wallAt(current, 4, 10, false).decay, C.setWallDecay([worn[1]], 1)], [true, 1, false]);
+    C.newTurn();
+    C.newTurn();
+    check("l'usure continue", current.combat.walls.map((wall) => wall.resistance), [1, 1, 4]);
+    C.newTurn();
+    check("un mur usé jusqu'au bout tombe, les autres restent", current.combat.walls.map((wall) => [wall.x, wall.resistance]), [[6, 4]]);
+    C.undo();
+    check("annuler rend les murs tombés", current.combat.walls.length, 3);
+
     // --- Anciennes cartes ---
     const old = F.normalizeMap({
       name: "Ancienne",
@@ -135,6 +201,7 @@
       combat: { turn: 3, phase: 5, walls: [{ x: 0, y: 0, resistance: 2 }], tokens: [{ id: "a", name: "Kenta", side: "ally", x: 2, y: 3, vitality: 0, initiative: { piles: [2, 5] }, character: { kind: "pj", name: "Kenta" } }] },
     });
     check("ancienne carte relue", [old.combat.turn, old.combat.round, old.combat.walls.length, old.combat.tokens[0].out, old.combat.tokens[0].piles], [3, 5, 1, true, [5, 2]]);
+    check("une ancienne carte n'a pas d'effets", old.combat.effects, []);
     check("export puis import", F.parseMap(JSON.stringify(F.exportMap(old, "combat"))).map.combat, old.combat);
     check("fichier illisible refusé", F.parseMap("{oups").ok, false);
     H.clear(current.id);

@@ -193,6 +193,7 @@
     {
       id: "pack-kunai",
       name: "Pack de 5 kunai",
+      pack: { size: 5, unit: "Kunai" },
       category: "E",
       rarity: 1,
       price: 1500,
@@ -205,6 +206,7 @@
     {
       id: "pack-shuriken",
       name: "Pack de 5 shuriken",
+      pack: { size: 5, unit: "Shuriken" },
       category: "E",
       rarity: 1,
       price: 1500,

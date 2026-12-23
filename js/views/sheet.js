@@ -124,9 +124,11 @@
     let draftProfileId = null;
     let customDraft = null;
     let earnedDraft = null;
+    let consumableDraft = null;
     function resetDrafts(profileId) {
       if (draftProfileId === profileId) return;
       draftProfileId = profileId;
+      consumableDraft = { name: "", quantity: 1 };
       customDraft = { name: "", stat: "combat", dice: 1, successes: 0, legendary: false };
       earnedDraft = { px: "", pa: "" };
     }
@@ -176,7 +178,12 @@
         choices.map((choice) => h("option", { value: choice.value, disabled: choice.disabled }, choice.label)),
       );
       select.value = value;
-      select.addEventListener("change", () => onChange(select.value));
+      select.addEventListener("change", () => {
+        // The browser's dropdown swallows the pointerup: without this the rebuild would wait for the next click.
+        pointerDown = false;
+        renderPending = false;
+        onChange(select.value);
+      });
       return select;
     }
 
@@ -933,8 +940,45 @@
       );
     }
 
+    // Techniques whose description box is open (kept across view rebuilds).
+    const openDescriptions = new Set();
+
+    /** "Descriptif" button + its collapsible note box for one technique. */
+    function descriptionToggle(profile, technique) {
+      const boxId = `tech-desc-${technique.id}`;
+      const box = h("div", { class: "technique__description field", hidden: !openDescriptions.has(technique.id) }, [
+        h("label", { for: boxId }, "Descriptif de la technique"),
+        textField(
+          { value: technique.description ?? "", focusKey: boxId, multiline: true, commit: (value) => S.updateTechnique(profile.id, technique.id, { description: value }) },
+          { id: boxId, maxlength: "2000", placeholder: "Effet, portée, conditions, notes…" },
+        ),
+      ]);
+      const button = h(
+        "button",
+        {
+          class: "btn btn--sm",
+          type: "button",
+          "aria-expanded": String(!box.hidden),
+          "aria-controls": boxId,
+          "data-focus-key": `tech-desc-btn-${technique.id}`,
+          onClick: () => {
+            box.hidden = !box.hidden;
+            button.setAttribute("aria-expanded", String(!box.hidden));
+            if (box.hidden) openDescriptions.delete(technique.id);
+            else {
+              openDescriptions.add(technique.id);
+              box.querySelector("textarea")?.focus();
+            }
+          },
+        },
+        technique.description ? "Descriptif ✎" : "Descriptif",
+      );
+      return { button, box };
+    }
+
     function buildTechniqueRow(ctx, technique) {
       const { profile, sheet, isCreation } = ctx;
+      const description = descriptionToggle(profile, technique);
       const info = C.techniqueInfo(sheet, technique);
       const upgrade = C.masteryUpgrade(technique);
       const canUpgrade = !isCreation && !upgrade.blocked && C.canAfford(sheet, upgrade);
@@ -1007,11 +1051,13 @@
                 `Maîtrise → ${C.masteryLevel(upgrade.target).label} (${upgrade.cost} PA)`,
               )
             : null,
+          description.button,
           moveButton(ctx, technique, -1),
           moveButton(ctx, technique, 1),
           h("button", { class: "btn btn--sm btn--ghost", type: "button", "data-focus-key": `tech-del-${technique.id}`, onClick: () => confirmRemoveTechnique(profile, technique) }, "Supprimer"),
           blockedReason ? h("span", { class: "technique__blocked" }, blockedReason) : null,
         ]),
+        description.box,
       ]);
     }
 
@@ -1418,6 +1464,72 @@
         ),
       ]);
 
+      // Consumables: shop ones (counter linked to the inventory) + free ones (manual counter).
+      const shopConsumables = otherItems.filter(({ item }) => item.type === "consommable");
+      const counter = (quantity, onMinus, onPlus, key, label) =>
+        h("span", { class: "row" }, [
+          h("button", { class: "btn btn--sm", type: "button", "aria-label": `Retirer 1 : ${label}`, "data-focus-key": `${key}-minus`, disabled: quantity <= 0, onClick: onMinus }, "−"),
+          h("strong", { class: "equip-item__bonus" }, String(quantity)),
+          onPlus ? h("button", { class: "btn btn--sm", type: "button", "aria-label": `Ajouter 1 : ${label}`, "data-focus-key": `${key}-plus`, onClick: onPlus }, "+") : null,
+        ].filter(Boolean));
+
+      const consumableNameInput = h("input", { type: "text", id: "conso-name", "data-focus-key": "conso-name", placeholder: "Pilule, parchemin, kunai…", autocomplete: "off" });
+      consumableNameInput.value = consumableDraft.name;
+      consumableNameInput.addEventListener("input", () => (consumableDraft.name = consumableNameInput.value));
+      const consumableQtyInput = h("input", { type: "number", id: "conso-qty", "data-focus-key": "conso-qty", min: "0", max: "999", step: "1" });
+      consumableQtyInput.value = String(consumableDraft.quantity);
+      consumableQtyInput.addEventListener("input", () => (consumableDraft.quantity = Number(consumableQtyInput.value)));
+
+      const consumablesBlock = h("div", { class: "equip-group" }, [
+        h("h3", { class: "equip-group__name" }, "Consommables"),
+        shopConsumables.length || sheet.consumables.length
+          ? h("ul", { class: "equip-list" }, [
+              ...shopConsumables.map(({ entry, item }) =>
+                h("li", { class: "equip-item" }, [
+                  h("span", { class: "equip-item__name" }, [item.name, h("span", { class: "badge badge--muted" }, "Shop")]),
+                  counter(entry.quantity, () => { const r = App.economy.consumeItem(profile.id, item.id, 1); if (!r.ok) report(r); }, null, `shop-${item.id}`, item.name),
+                  item.pack
+                    ? h("button", {
+                        class: "btn btn--sm", type: "button", "data-focus-key": `shop-split-${item.id}`, title: `Un pack devient ${item.pack.size} ${item.pack.unit} à l'unité`,
+                        onClick: () => {
+                          const used = App.economy.consumeItem(profile.id, item.id, 1);
+                          if (!used.ok) return report(used);
+                          const same = sheet.consumables.find((conso) => conso.name === item.pack.unit);
+                          return report(same ? S.adjustConsumable(profile.id, same.id, item.pack.size) : S.addConsumable(profile.id, { name: item.pack.unit, quantity: item.pack.size }));
+                        },
+                      }, `Séparer en ${item.pack.size}`)
+                    : null,
+                ]),
+              ),
+              ...sheet.consumables.map((conso) =>
+                h("li", { class: "equip-item" }, [
+                  h("span", { class: "equip-item__name" }, conso.name || "Consommable"),
+                  counter(conso.quantity, () => report(S.adjustConsumable(profile.id, conso.id, -1)), () => report(S.adjustConsumable(profile.id, conso.id, 1)), `conso-${conso.id}`, conso.name || "consommable"),
+                  h("button", { class: "btn btn--sm btn--ghost", type: "button", "data-focus-key": `conso-del-${conso.id}`, onClick: () => report(S.removeConsumable(profile.id, conso.id)) }, "Retirer"),
+                ]),
+              ),
+            ])
+          : h("p", { class: "text-faint" }, "—"),
+        h("div", { class: "custom-item-form" }, [
+          h("div", { class: "field" }, [h("label", { for: "conso-name" }, "Consommable libre"), consumableNameInput]),
+          h("div", { class: "field" }, [h("label", { for: "conso-qty" }, "Quantité"), consumableQtyInput]),
+          h(
+            "button",
+            {
+              class: "btn btn--primary",
+              type: "button",
+              "data-focus-key": "conso-add",
+              onClick: () => {
+                const result = report(S.addConsumable(profile.id, consumableDraft));
+                if (result.ok) consumableDraft = { name: "", quantity: 1 };
+                rerender();
+              },
+            },
+            "Ajouter le consommable",
+          ),
+        ]),
+      ]);
+
       return panel("sac", "Sac", [
         h("div", { class: "purse" }, [
           h("div", { class: "purse__tag" }, [h("span", { class: "purse__amount" }, formatRyo(profile.balance)), h("span", { class: "purse__label" }, "Bourse de ryos")]),
@@ -1429,10 +1541,11 @@
         h("p", { class: "field-hint" }, `Même bourse et même équipement que le shop : un achat se voit ici tout de suite. Chaque objet donne un bonus à une caractéristique ; les bonus se cumulent, plafonnés selon le grade (${profile.rank} : ${capText}). Une arme légendaire (une seule par personnage) remplace le plafond.`),
         legendaryCount > 1 ? notice("warning", "Un personnage ne porte qu'une seule arme légendaire.") : null,
         h("div", { class: "equip-grid" }, byStat),
-        otherItems.length
+        consumablesBlock,
+        otherItems.filter(({ item }) => item.type !== "consommable").length
           ? h("div", { class: "equip-group" }, [
               h("h3", { class: "equip-group__name" }, "Autres objets"),
-              h("ul", { class: "equip-list" }, otherItems.map(({ entry, item }) => h("li", { class: "equip-item" }, [h("span", { class: "equip-item__name" }, `${item.name} ×${entry.quantity}`)]))),
+              h("ul", { class: "equip-list" }, otherItems.filter(({ item }) => item.type !== "consommable").map(({ entry, item }) => h("li", { class: "equip-item" }, [h("span", { class: "equip-item__name" }, `${item.name} ×${entry.quantity}`)]))),
             ])
           : null,
         h("div", { class: "sheet-subhead" }, [h("h3", {}, "Ajouter un objet à la main"), h("p", { class: "field-hint" }, "Récompense de scénario, arme légendaire, objet hors shop.")]),

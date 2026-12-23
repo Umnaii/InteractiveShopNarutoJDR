@@ -1,9 +1,9 @@
 /**
  * Initiative: the scroll with its 24 columns (img/round-combat.png) and each token's
- * rounds, placed by hand. The GM sees everything; on the players' screen an enemy round
- * only appears once "Round suivant" has reached it.
+ * rounds, placed by hand. The GM sees everything; the players' screen never shows the
+ * enemies' rounds (the GM is warned in red of those the count has passed).
  * Plain script: attaches its API to the shared App namespace as App.mapInitiativePanel.
- * Depends on App.dom, App.rules, App.combat, App.mapWidgets.
+ * Depends on App.dom, App.rules, App.combat, App.effects, App.templates, App.mapWidgets.
  */
 
 (function () {
@@ -26,12 +26,12 @@
 
   const percent = (value, total) => `${((value / total) * 100).toFixed(3)}%`;
 
-  function column(number, badges, current, onClick) {
+  function column(number, badges, current, onClick, due = false) {
     const row = SCROLL.rows[number <= PER_ROW ? 0 : 1];
     const x = SCROLL.firstColumnX - ((number - 1) % PER_ROW) * SCROLL.columnWidth;
     const style = `left:${percent(x, SCROLL.width)};top:${percent(row.top, SCROLL.height)};width:${percent(SCROLL.columnWidth, SCROLL.width)};height:${percent(row.height, SCROLL.height)}`;
     const attrs = {
-      class: ["map-scroll__column", current && "map-scroll__column--current", badges.length > ROOMY && "map-scroll__column--crowded", badges.length > FLAT && "map-scroll__column--packed"].filter(Boolean).join(" "),
+      class: ["map-scroll__column", current && "map-scroll__column--current", due && "map-scroll__column--foe-due", badges.length > ROOMY && "map-scroll__column--crowded", badges.length > FLAT && "map-scroll__column--packed"].filter(Boolean).join(" "),
       style,
       "aria-label": `Round ${number}${badges.length ? ` : ${badges.map((badge) => badge.token.name).join(", ")}` : ""}`,
     };
@@ -54,8 +54,8 @@
 
   /** Rounds above 12 are in use on the scroll: the upper strip must show. */
   function needsUpperStrip({ combat }, players = false) {
-    const shown = combat.tokens.filter((token) => !token.out && !(players && token.hidden));
-    return combat.round > PER_ROW || shown.some((token) => (players ? C.visiblePiles(combat, token) : token.piles).some((pile) => pile > PER_ROW));
+    const shown = combat.tokens.filter((token) => !token.out && !(players && (token.hidden || token.side === "enemy")));
+    return combat.round > PER_ROW || shown.some((token) => token.piles.some((pile) => pile > PER_ROW));
   }
 
   /**
@@ -64,16 +64,15 @@
    * @param {{players?: boolean, full?: boolean, onColumn?: (number: number) => void}} options
    *   `players`: only what the players may see.
    */
-  function renderScroll(map, { players = false, full = false, onColumn } = {}) {
+  function renderScroll(map, { players = false, full = false, onColumn, due = [] } = {}) {
     const combat = map.combat;
     const badges = new Map();
     for (const token of combat.tokens) {
-      if (token.out || (players && token.hidden)) continue;
-      const visible = C.visiblePiles(combat, token);
-      for (const pile of players ? visible : token.piles) {
+      if (token.out || (players && (token.hidden || token.side === "enemy"))) continue;
+      for (const pile of token.piles) {
         const number = Math.min(pile, R.INITIATIVE.trackSize);
         if (!badges.has(number)) badges.set(number, []);
-        badges.get(number).push({ token, pile, done: combat.round !== null && pile > combat.round, secret: !players && (token.hidden || !visible.includes(pile)) });
+        badges.get(number).push({ token, pile, done: combat.round !== null && pile > combat.round, secret: !players && token.hidden });
       }
     }
     const current = combat.round === null ? null : Math.min(combat.round, R.INITIATIVE.trackSize);
@@ -85,7 +84,7 @@
       { class: "map-scroll", style: `aspect-ratio:${CROP.width} / ${view.height}` },
       h("div", { class: "map-scroll__sheet", style: sheet }, [
         h("img", { src: "img/round-combat.png", alt: "Rouleau d'initiative" }),
-        ...Array.from({ length: both ? R.INITIATIVE.trackSize : PER_ROW }, (_, index) => column(index + 1, badges.get(index + 1) ?? [], current === index + 1, onColumn && (() => onColumn(index + 1)))),
+        ...Array.from({ length: both ? R.INITIATIVE.trackSize : PER_ROW }, (_, index) => column(index + 1, badges.get(index + 1) ?? [], current === index + 1, onColumn && (() => onColumn(index + 1)), due.includes(index + 1))),
       ]),
     );
   }
@@ -127,12 +126,24 @@
       ui.roundMessage = "";
       C.togglePile(selected.id, round);
     };
+    const due = C.pendingFoeRounds(combat);
     const forced = needsUpperStrip(map);
     const hint = selected ? `Clique un round pour ${selected.name} (reclique pour l'enlever).` : "Choisis un pion sur la carte, puis clique ses rounds.";
 
     return h("section", { class: "map-initiative" }, [
       h("h3", {}, `Tour ${combat.turn}${combat.round === null ? "" : ` — round ${combat.round}`}`),
-      renderScroll(map, { full: ui.fullScroll, onColumn: toggle }),
+      renderScroll(map, { full: ui.fullScroll, onColumn: toggle, due }),
+      due.length
+        ? h("div", { class: "map-foes-due", role: "alert" }, [
+            h("strong", {}, "À jouer — ennemis : "),
+            ...due.map((round) =>
+              button(`Round ${round} ✔ joué`, () => C.foesPlayed(round), {
+                key: `foes-played-${round}`,
+                title: tokens.filter((token) => token.side === "enemy" && !token.out && token.piles.includes(round)).map((token) => token.name).join(", "),
+              }),
+            ),
+          ])
+        : null,
       h("p", { class: ui.roundMessage ? "notice notice--info" : "field-hint", role: "status" }, ui.roundMessage || hint),
       h("div", { class: "map-row map-initiative__buttons" }, [
         button("▶ Round suivant", () => {
@@ -140,9 +151,13 @@
           if (!C.advanceRound()) tell(tokens.some((token) => token.piles.length) ? "Plus de round à jouer : « Nouveau tour »." : "Place d'abord les pions sur le rouleau.");
         }, { primary: true, key: "round-next" }),
         button("Nouveau tour", () => {
-          ui.roundMessage = "";
+          // What ends with this turn (effects at their last turn, walls worn to nothing): say it.
+          const over = App.effects.tick(combat.effects).ended.map(App.effects.describe);
+          const fallen = App.templates.wear(combat.walls).fallen.length;
+          if (fallen) over.push(`${fallen} case${fallen > 1 ? "s" : ""} de mur écroulée${fallen > 1 ? "s" : ""}`);
+          ui.roundMessage = over.length ? `Fin de : ${over.join(", ")}.` : "";
           C.newTurn();
-        }, { key: "turn-new", title: "Tour suivant : la répartition reste sur le rouleau" }),
+        }, { key: "turn-new", title: "Tour suivant : la répartition reste sur le rouleau ; les effets durables perdent 1 tour et les murs qui s'usent perdent de la résistance" }),
         button("↺ Reset", () => {
           ui.roundMessage = "";
           C.resetPiles();

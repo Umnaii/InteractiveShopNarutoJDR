@@ -67,6 +67,12 @@
 }
 .map-board--painting { touch-action: none; cursor: crosshair; }
 
+/* Trail of a move: drawn over the cells, never in the way of clicks. */
+.map-board { position: relative; }
+.map-trail { position: absolute; top: 0; left: 0; z-index: 3; pointer-events: none; overflow: visible; }
+.map-trail__dot { fill: #000; filter: drop-shadow(0 0 1px #fff); }
+.map-token { will-change: transform; }
+
 .map-cell { position: relative; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 /* The cell under the mouse, on the GM's screen only. */
 .map-view .map-board .map-cell:hover { outline: 2px solid rgba(255, 255, 255, 0.9); outline-offset: -2px; }
@@ -169,6 +175,8 @@
 .map-cell__wall { position: absolute; right: 3px; bottom: 1px; z-index: 2; font-size: calc(var(--map-cell, 34px) * 0.28); font-weight: 700; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 
 .map-cell::after { position: absolute; inset: 0; z-index: 1; content: ""; pointer-events: none; }
+/* A wall that wears away by itself: cracked, and its cracks breathe (before the zone and ring rules: they win). */
+.map-cell--wall-wearing::after { background: repeating-linear-gradient(135deg, transparent 0 7px, rgba(0, 0, 0, 0.3) 7px 8px); animation: fx-glow 3s ease-in-out var(--fx-phase, 0s) infinite; }
 .map-cell--zone::after { background: rgba(242, 138, 26, 0.45); box-shadow: inset 0 0 0 1px #b85500; }
 .map-cell--chosen::after { box-shadow: inset 0 0 0 3px var(--color-text); }
 
@@ -225,6 +233,146 @@
 .map-token--to { box-shadow: 0 0 0 3px #f28a1a, 0 0 0 5px #111; }
 
 .map-zoom { gap: 2px; }
+
+/* --- Lasting effects: zone attacks and difficult ground --- */
+
+/*
+ * Over the ground, under the pawns, never in the way of a click. Each cell of an effect holds a
+ * glow and two signs floating over it. Every loop lasts 3 s or a divisor of it, and starts from
+ * the clock (--fx-phase, set by board.js): the board is rebuilt at every change and the
+ * animation goes on without a jump. --fx-dist: cells from the middle of the effect.
+ */
+.map-fx {
+  --fx-a: #fff;
+  --fx-glow: rgba(255, 255, 255, 0.4);
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.map-fx__glow {
+  position: absolute;
+  inset: 0;
+  background: var(--fx-glow);
+  box-shadow: inset 0 0 0 1px var(--fx-a);
+  animation: var(--fx-glow-anim, fx-glow) var(--fx-glow-time, 3s) ease-in-out var(--fx-phase, 0s) infinite;
+}
+.map-fx__p,
+.map-token__fx {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: calc(var(--map-cell, 34px) * 0.4);
+  line-height: 1;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.55));
+  pointer-events: none;
+}
+.map-fx__p {
+  bottom: 8%;
+  translate: var(--fx-dx, 0) 0;
+  animation: var(--fx-p-anim, fx-rise) var(--fx-p-time, 3s) ease-out var(--fx-phase, 0s) infinite;
+}
+.map-fx__p--1 { --fx-dx: -24%; }
+.map-fx__p--2 { --fx-dx: 24%; animation-delay: calc(var(--fx-phase, 0s) - 1.5s); }
+
+/* Looks. --fx-a: outline of the cell and glow around a pawn; --fx-glow: fill of the cell. */
+.map-fx--fire, .map-token--fx-fire { --fx-a: #ff8a00; }
+.map-fx--fire { --fx-glow: radial-gradient(circle at 50% 95%, rgba(255, 225, 70, 0.85), rgba(240, 90, 20, 0.6) 55%, rgba(150, 20, 0, 0.45)); --fx-glow-anim: fx-flicker; --fx-glow-time: 1.5s; }
+
+.map-fx--water, .map-token--fx-water { --fx-a: #3d8bff; }
+.map-fx--water { --fx-glow: repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.4) 0 2px, transparent 2px 9px), rgba(40, 120, 220, 0.55); --fx-glow-anim: fx-ripple; --fx-p-anim: fx-fall; }
+
+.map-fx--lightning, .map-token--fx-lightning { --fx-a: #ffe14a; }
+.map-fx--lightning { --fx-glow: radial-gradient(circle, rgba(255, 250, 170, 0.85), rgba(255, 215, 40, 0.35)); --fx-glow-anim: fx-zap; --fx-glow-time: 1.5s; --fx-p-anim: fx-zap; --fx-p-time: 1.5s; }
+.map-fx--lightning .map-fx__p { bottom: 28%; }
+
+.map-fx--wind, .map-token--fx-wind { --fx-a: #b9f0d6; }
+.map-fx--wind { --fx-glow: conic-gradient(rgba(225, 255, 240, 0.1), rgba(225, 255, 240, 0.6), rgba(225, 255, 240, 0.1), rgba(225, 255, 240, 0.6), rgba(225, 255, 240, 0.1)); --fx-glow-anim: fx-spin; --fx-p-anim: fx-swirl; }
+.map-fx--wind .map-fx__glow { inset: -25%; box-shadow: none; animation-timing-function: linear; }
+
+.map-fx--earth, .map-token--fx-earth { --fx-a: #9a6b3a; }
+.map-fx--earth { --fx-glow: linear-gradient(115deg, transparent 46%, rgba(40, 20, 0, 0.55) 47% 49%, transparent 50%), linear-gradient(60deg, transparent 58%, rgba(40, 20, 0, 0.5) 59% 61%, transparent 62%), rgba(140, 95, 50, 0.55); --fx-glow-anim: fx-shake; --fx-glow-time: 1.5s; --fx-p-anim: fx-hop; --fx-p-time: 1.5s; }
+
+.map-fx--poison, .map-token--fx-poison { --fx-a: #b24fe0; }
+.map-fx--poison { --fx-glow: radial-gradient(circle at 30% 70%, rgba(190, 110, 235, 0.7) 0 14%, transparent 15%), radial-gradient(circle at 70% 35%, rgba(190, 110, 235, 0.6) 0 11%, transparent 12%), rgba(95, 35, 135, 0.6); }
+
+.map-fx--chakra, .map-token--fx-chakra { --fx-a: #7aa8ff; }
+.map-fx--chakra { --fx-glow: radial-gradient(circle, rgba(150, 215, 255, 0.75), rgba(105, 60, 220, 0.5)); --fx-p-anim: fx-spin-p; }
+.map-fx--chakra .map-fx__p { bottom: 28%; }
+
+.map-fx--mud, .map-token--fx-mud { --fx-a: #7a4b22; }
+.map-fx--mud { --fx-glow: radial-gradient(circle at 28% 62%, rgba(60, 35, 15, 0.7) 0 12%, transparent 13%), radial-gradient(circle at 68% 30%, rgba(60, 35, 15, 0.6) 0 10%, transparent 11%), rgba(105, 65, 30, 0.7); --fx-p-anim: fx-rise; --fx-p-time: 3s; }
+.map-fx--mud .map-fx__p { font-size: calc(var(--map-cell, 34px) * 0.26); }
+
+.map-fx--ice, .map-token--fx-ice { --fx-a: #aee6ff; }
+.map-fx--ice { --fx-glow: linear-gradient(135deg, rgba(225, 248, 255, 0.8), rgba(120, 200, 240, 0.55) 50%, rgba(225, 248, 255, 0.75)); --fx-glow-anim: fx-shine; --fx-p-anim: fx-twinkle; --fx-p-time: 1.5s; }
+.map-fx--ice .map-fx__p { bottom: 28%; }
+
+.map-fx--thorns, .map-token--fx-thorns { --fx-a: #3f8f3f; }
+.map-fx--thorns { --fx-glow: repeating-linear-gradient(45deg, rgba(20, 70, 20, 0.5) 0 3px, rgba(60, 130, 50, 0.45) 3px 8px); --fx-p-anim: fx-sway; }
+
+/* A pawn carrying an effect: a halo in its colour and its signs over its head. */
+.map-token--fx { animation: fx-halo 1.5s ease-in-out var(--fx-phase, 0s) infinite; }
+.map-token__fx { top: -8%; translate: var(--fx-dx, 0) 0; animation: fx-rise 3s ease-out var(--fx-phase, 0s) infinite; }
+.map-token__fx--1 { --fx-dx: -34%; animation-delay: calc(var(--fx-phase, 0s) - 1s); }
+.map-token__fx--2 { --fx-dx: 34%; animation-delay: calc(var(--fx-phase, 0s) - 2s); }
+
+/* One-shot: an effect that has just been laid blooms outwards from its middle ... */
+.map-fx--new { animation: fx-appear 0.7s ease-out calc(var(--fx-dist, 0) * 70ms) backwards; }
+.map-fx--new.map-fx--attack::after { position: absolute; inset: 0; content: ""; background: radial-gradient(circle, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 70%); animation: fx-flash 0.6s ease-out calc(var(--fx-dist, 0) * 70ms) backwards; }
+/* ... and one that is over fades away where it lay, outwards in the same way. */
+.map-fx--gone { animation: fx-gone 0.9s ease-in calc(var(--fx-dist, 0) * 80ms) both; }
+
+/* The counter: icon and turns left. Red and beating on the last turn; swells when it counts down. */
+.map-fxbadges { position: absolute; top: 1px; left: 40%; z-index: 4; display: flex; gap: 1px; transform: translateX(-50%); pointer-events: none; }
+.map-fxbadge { display: inline-flex; align-items: center; gap: 1px; padding: 0 3px; border: 1px solid #fff; border-radius: 999px; background: #1c2541; color: #fff; font-size: calc(var(--map-cell, 34px) * 0.26); font-weight: 700; line-height: 1.25; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
+.map-fxbadge--difficult { background: #6b4a2a; }
+.map-fxbadge--last { background: #c0302a; animation: fx-last 1.5s ease-in-out infinite; }
+.map-fxbadge--tick { animation: fx-tick 0.7s ease-out; }
+
+/* Walls: one that has just lost resistance shakes; one that fell crumbles into dust. */
+.map-cell--wall-hit { animation: wall-hit 0.5s ease-out; }
+.map-wall-gone { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; background: #8a5c3a url("../img/map/wall.svg") center / cover; font-size: calc(var(--map-cell, 34px) * 0.55); line-height: 1; pointer-events: none; animation: wall-crumble 1s ease-in both; }
+
+@keyframes wall-hit { 0%, 100% { transform: none; filter: none; } 20% { transform: translate(-2px, 1px); filter: brightness(1.6); } 40% { transform: translate(2px, -1px); } 60% { transform: translate(-1px, 0); } }
+@keyframes wall-crumble { 0% { opacity: 1; transform: none; filter: none; } 25% { transform: translate(1px, 1px) scale(1.04); } 100% { opacity: 0; transform: translateY(20%) scale(0.65); filter: blur(2px); } }
+@keyframes fx-glow { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+@keyframes fx-flicker { 0%, 100% { opacity: 0.75; filter: brightness(1); } 20% { opacity: 1; filter: brightness(1.3); } 45% { opacity: 0.6; } 70% { opacity: 0.95; filter: brightness(1.2); } }
+@keyframes fx-ripple { 0%, 100% { opacity: 0.7; transform: scale(1); } 50% { opacity: 1; transform: scale(1.1); } }
+@keyframes fx-zap { 0%, 100% { opacity: 0.35; } 6% { opacity: 1; } 12% { opacity: 0.3; } 18% { opacity: 1; } 40% { opacity: 0.5; } 60% { opacity: 0.9; } }
+@keyframes fx-spin { to { transform: rotate(360deg); } }
+@keyframes fx-spin-p { from { transform: rotate(0deg) scale(1.1); } to { transform: rotate(360deg) scale(1.1); } }
+@keyframes fx-shake { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(1px, -1px); } 50% { transform: translate(-1px, 1px); } 75% { transform: translate(1px, 1px); } }
+@keyframes fx-shine { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.35) saturate(1.2); } }
+@keyframes fx-rise { 0% { transform: translateY(25%) scale(0.6); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-140%) scale(1.1); opacity: 0; } }
+@keyframes fx-fall { 0% { transform: translateY(-130%); opacity: 0; } 25% { opacity: 1; } 100% { transform: translateY(70%); opacity: 0; } }
+@keyframes fx-swirl { 0% { transform: translateY(20%) rotate(0deg); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-90%) rotate(540deg); opacity: 0; } }
+@keyframes fx-hop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-35%) rotate(8deg); } }
+@keyframes fx-twinkle { 0%, 100% { transform: scale(0.7) rotate(0deg); opacity: 0.6; } 50% { transform: scale(1.2) rotate(30deg); opacity: 1; } }
+@keyframes fx-sway { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(14deg); } }
+@keyframes fx-halo { 0%, 100% { filter: drop-shadow(0 0 2px var(--fx-a)); } 50% { filter: drop-shadow(0 0 7px var(--fx-a)) drop-shadow(0 0 3px var(--fx-a)); } }
+@keyframes fx-appear { 0% { opacity: 0; transform: scale(0.3); filter: brightness(2.5) saturate(1.5); } 55% { opacity: 1; transform: scale(1.18); } 100% { transform: scale(1); filter: none; } }
+@keyframes fx-flash { from { opacity: 1; } to { opacity: 0; } }
+@keyframes fx-gone { 0% { opacity: 1; transform: scale(1); filter: none; } 100% { opacity: 0; transform: translateY(-15%) scale(1.25); filter: blur(3px); } }
+@keyframes fx-last { 50% { box-shadow: 0 0 0 3px rgba(192, 48, 42, 0.6), 0 1px 3px rgba(0, 0, 0, 0.5); } }
+@keyframes fx-tick { 0% { transform: scale(2); filter: brightness(2); } 100% { transform: scale(1); filter: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .map-fx, .map-fx::after, .map-fx__glow, .map-fx__p, .map-token--fx, .map-token__fx, .map-fxbadge, .map-cell--wall-hit, .map-cell--wall-wearing::after, .map-wall-gone { animation: none !important; }
+}
+
+/* The effects listed in the side panels (the GM's tools, the players' screen). */
+.map-effects { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-2) 0; padding: 0; list-style: none; }
+.map-effect { padding: var(--space-2); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); }
+.map-effect--focus { outline: 3px solid var(--color-text); }
+.map-effect__name { display: block; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-align: left; }
+button.map-effect__name { cursor: pointer; }
+button.map-effect__name:hover { text-decoration: underline; }
+.map-effect__controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.map-effect__controls .map-stepper { flex: 1 1 auto; }
+.map-players__effects h3 { margin: var(--space-3) 0 var(--space-1); font-size: 1rem; }
 
 /* --- Side panel --- */
 
@@ -290,6 +438,10 @@
 .map-scroll__column { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 0.3cqw; padding: 0.4cqw 0 0; background: transparent; border: 0; overflow: hidden; cursor: pointer; }
 .map-scroll__column:hover { background: rgba(242, 138, 26, 0.15); }
 .map-scroll__column--current { background: rgba(255, 214, 0, 0.45); }
+.map-scroll__column--foe-due { box-shadow: inset 0 0 0 3px #c0302a; background: rgba(192, 48, 42, 0.25); animation: foe-due 1.2s ease-in-out infinite alternate; }
+@keyframes foe-due { to { background: rgba(192, 48, 42, 0.5); } }
+@media (prefers-reduced-motion: reduce) { .map-scroll__column--foe-due { animation: none; } }
+.map-foes-due { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.4rem 0.6rem; border: 2px solid #c0302a; border-radius: 6px; background: rgba(192, 48, 42, 0.1); }
 .map-scroll__badge { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 5.6cqw; height: 5.6cqw; border-radius: 50%; font-size: 2.4cqw; font-weight: 700; line-height: 1; }
 .map-scroll__badge sup { font-size: 1.6cqw; }
 /* Many on one round: flat labels, so that every pair of initials stays readable. */

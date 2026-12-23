@@ -2,7 +2,7 @@
  * Battle maps: create, rename, duplicate, remove, draw on them, resize, export and
  * import. With js/combat.js, the only module that changes App.state's maps.
  * Plain script: attaches its API to the shared App namespace as App.maps.
- * Depends on App.rules, App.state, App.mapFiles, App.grid, App.history.
+ * Depends on App.rules, App.state, App.mapFiles, App.grid, App.history, App.templates.
  */
 
 (function () {
@@ -62,8 +62,12 @@
     setShownMap(map);
   }
 
-  /** The scenery and the pawns; the round scroll is left out, see followScroll. */
-  const face = (map) => JSON.stringify({ ...map, combat: { walls: map.combat.walls, tokens: map.combat.tokens.map(({ piles, ...token }) => token) } });
+  /** The scenery, the pawns and the lasting effects; the round scroll and the counts are left out, see followScroll. */
+  const face = (map) =>
+    JSON.stringify({
+      ...map,
+      combat: { walls: map.combat.walls, tokens: map.combat.tokens.map(({ piles, ...token }) => token), effects: map.combat.effects.map(({ remaining, ...effect }) => effect) },
+    });
 
   /** Whether the players see the open map as it is. */
   function upToDate() {
@@ -72,7 +76,11 @@
     return Boolean(shown && map && face(shown) === face(map));
   }
 
-  /** The round scroll is played live: what the players see follows it without being shown. */
+  /**
+   * The round scroll is played live: what the players see follows it without being shown.
+   * So do the counts of the lasting effects, and their end: a new turn, a count put right or
+   * an effect dissipated reaches them at once (a new effect waits for the GM to show it).
+   */
   function followScroll(map) {
     const shown = getShown();
     if (shown?.id !== map.id) return;
@@ -81,6 +89,13 @@
     shown.combat.turn = map.combat.turn;
     shown.combat.round = map.combat.round;
     for (const token of shown.combat.tokens) token.piles = piles.get(token.id) ?? token.piles;
+    const counts = new Map(map.combat.effects.map((effect) => [effect.id, effect.remaining]));
+    shown.combat.effects = shown.combat.effects.filter((effect) => counts.has(effect.id));
+    for (const effect of shown.combat.effects) effect.remaining = counts.get(effect.id);
+    // A wall that wears away follows the same way: its resistance, and its fall. The others wait to be shown.
+    const walls = new Map(map.combat.walls.map((wall) => [App.templates.placeKey(wall), wall]));
+    shown.combat.walls = shown.combat.walls.filter((wall) => !wall.decay || walls.has(App.templates.placeKey(wall)));
+    for (const wall of shown.combat.walls.filter((entry) => entry.decay)) Object.assign(wall, { resistance: walls.get(App.templates.placeKey(wall)).resistance, decay: walls.get(App.templates.placeKey(wall)).decay });
     if (JSON.stringify(shown) !== before) setShownMap(shown);
   }
 
@@ -109,7 +124,7 @@
   const replaceAt = (row, x, char) => row.slice(0, x) + char + row.slice(x + 1);
 
   /**
-   * The GM's pencil on the open map. `change` is {wall: resistance}, {erase: true},
+   * The GM's pencil on the open map. `change` is {wall: resistance, decay?: lost at each turn}, {erase: true},
    * {terrain: key}, {crates: true}, {interior: key}, {level: number} or {levelDelta: +1|-1}; a cell with
    * `inside` is drawn on inside its building. `record` false adds the cells to the previous
    * undo step (the rest of a stroke). @returns {boolean} Whether anything changed.
@@ -137,8 +152,9 @@
       if (change.wall) {
         // Drawn over a wall, it takes the new resistance; none rises on a token or a partition.
         const wall = G.wallAt(map, x, y, inside);
-        if (wall) wall.resistance = change.wall;
-        else if (!occupied && !G.isBlocking(map, x, y, inside)) map.combat.walls.push({ x, y, inside, resistance: change.wall });
+        const decay = change.decay ?? 0;
+        if (wall) Object.assign(wall, { resistance: change.wall, decay });
+        else if (!occupied && !G.isBlocking(map, x, y, inside)) map.combat.walls.push({ x, y, inside, resistance: change.wall, decay });
       } else if (change.erase) {
         // One thing per stroke, from the top: wall, crates, ground, then height.
         if (G.wallAt(map, x, y, inside)) map.combat.walls = map.combat.walls.filter((wall) => wall.x !== x || wall.y !== y || wall.inside !== inside);

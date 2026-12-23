@@ -26,7 +26,7 @@ css/
   map.css                      Battle map: grid, tokens, side panel, initiative scroll, one-line header on "/map"
 
 data/
-  rules.js                   App.rules: every numeric rule of dice, terrain, distances, zones, initiative,
+  rules.js                   App.rules: every numeric rule of dice, terrain, distances, zones, lasting effects, initiative,
                              and what the sheet shares with the map (die results, chakra costs, mastery, equipment caps)
   items.js                    App.items: the full catalogue array, from the "Système d'argent — JDR Naruto" rules, + category labels.
                               Bonus items carry a structured `bonus` {stat, dice, successes, legendary} read by the sheet's dice launcher
@@ -61,7 +61,9 @@ js/
   map/                        Battle map logic. Pure functions on plain objects: no state, no DOM
     grid.js                     Cells, distance, bands, line of sight -> App.grid
     sight.js                    Cover, height, pincer, the "Mesurer" summary -> App.sight
-    templates.js                Zone templates, tokens touched, walls -> App.templates
+    templates.js                Zone templates, tokens touched, walls and how they wear away -> App.templates
+    effects.js                  Lasting effects (zone attack, difficult ground): cells covered (or the square around a pawn),
+                                what the players may see, the count going down -> App.effects
     history.js                  Undo stacks, in memory only -> App.history
     files.js                    Saved shape of a map and its export format -> App.mapFiles
   maps.js                     Maps: create, rename, duplicate, remove, draw (pencil), resize, import/export -> App.maps
@@ -83,12 +85,13 @@ js/
     enemy-blocks.js              Pieces of an enemy card shared by the "Ennemis" page and the map: steppers, gauges, pool rolls, techniques, roll result -> App.enemyBlocks
     map/                         Battle map panels
       widgets.js                   Buttons, selects, steppers, token initials -> App.mapWidgets
-      board.js                     The grid and its tokens -> App.mapBoard
+      effect-panel.js              Lasting effects in the panels: the form (kind, look, turns) and the list with counters -> App.mapEffectPanel
+      board.js                     The grid, its tokens and the animated lasting effects (glow, signs, counters) -> App.mapBoard
       map-manager.js               Toolbar: maps, export/import, zoom, undo, players' screen -> App.mapManager
       terrain-panel.js             "Crayon" tab: what the pencil draws, map size -> App.mapTerrainPanel
-      token-panel.js               Add tokens (one by one or from an enemy group file), change the selected one -> App.mapTokenPanel
+      token-panel.js               Add tokens (one by one or from an enemy group file), change the selected one, attach a lasting effect to it -> App.mapTokenPanel
       measure-panel.js             Measure between two tokens -> App.mapMeasurePanel
-      zone-panel.js                Templates and walls -> App.mapZonePanel
+      zone-panel.js                Templates, walls, lasting effects laid on a template and the list of those in play -> App.mapZonePanel
       initiative-panel.js          Round scroll (right column and players' screen), rounds placed by hand -> App.mapInitiativePanel
       enemy-card.js                GM only: the selected pawn's enemy sheet (stats, rolls) in the bottom left corner, foldable; pawn ↔ enemy link -> App.mapEnemyCard
   views/
@@ -163,7 +166,7 @@ data/ninja-rules.js                                                       (needs
   -> js/economy.js                                        (needs App.items, App.missions, App.state, App.profiles)
   -> js/sheet.js                                          (needs App.ninjaRules, App.sheetCalc, App.state, App.profiles)
   -> js/enemies.js                                        (needs App.ninjaRules, App.sheetCalc, App.state)
-  -> js/map/*.js (grid first)                             (needs App.rules)
+  -> js/map/*.js (grid first, then templates, then effects) (needs App.rules)
   -> js/maps.js, js/combat.js            (need App.state and js/map/*)
   -> js/components/star-rating.js                          (needs App.dom, App.format)
   -> js/components/item-card.js                             (needs App.dom, App.starRating, App.format)
@@ -495,7 +498,7 @@ click / drag -> js/views/map.js or a panel -> App.combat / App.maps -> App.state
 - The players' screen (`js/views/players.js`) never draws the GM's map: it draws `shownMap`,
   a copy taken when the GM clicks "Montrer aux joueurs" (`App.maps.publish`). Only the round
   scroll follows live (`followScroll` in `js/maps.js`).
-- Players write too (allies' moves and rounds, walls, difficult ground) through
+- Players write too (allies' moves and rounds, walls, difficult ground, lasting effects) through
   `App.combat.players`: checked against the shown map, then applied to it and to the GM's own
   map. The other tab reloads (`App.state`), and `js/maps.js` turns what changed into an undo
   step (`App.state.onReload`), so the GM can take a player's move back. Same browser only.
@@ -512,18 +515,38 @@ click / drag -> js/views/map.js or a panel -> App.combat / App.maps -> App.state
 A map is `{ id, name, width, height, terrain, levels, interior, crates, explored, combat }`
 (`terrain`, `levels`, `interior`: one string per row, characters of `data/rules.js`;
 `crates` (outdoor crates on top of the terrain), `explored`: "1" or "."), with
-`combat = { walls: [{x, y, inside, resistance}], tokens, turn, round }` and a token
+`combat = { walls: [{x, y, inside, resistance, decay}], tokens, effects, turn, round, foesDone }` and a token
 `{ id, name, side: "ally"|"enemy", x, y, inside, hidden, out, piles: [rounds], cloneOf, decoy }` (`cloneOf`: id of the copied character, "" otherwise;
 `decoy`: `{x, y, inside}` of the character's substitution log, or null — one each, used up by `App.combat.substitute`; the players never see an enemy's). `inside` is
 only true on a building cell. The players only see an enemy's round once `round` has reached
 it.
 Maps saved by the earlier rules-driven version are still read (vitality <= 0 becomes `out`).
 
+A **lasting effect** (zone attack or difficult ground that stays a few turns) is
+`{ id, kind: "attack"|"difficult", look, remaining, tokenId, radius, cells }`: either on `cells`
+(`[{x, y, inside}]`, `tokenId: ""`) or attached to the pawn `tokenId` (it follows it, reaching `radius`
+cells around it; `cells: []`). `remaining` is the count of turns left: it goes down by one at each
+"Nouveau tour" (`App.combat.newTurn`), the effect ends when it was at 1, and the GM or the players can
+correct it or dissipate the effect at any time. An effect can be tied to any character (`App.combat.linkEffect`),
+moved to another one or let go: it then stays on the cells it covered. An effect whose pawn is gone is dropped on read.
+
+A **wall** may wear away: `decay` is the resistance it loses by itself at each "Nouveau tour" (`App.templates.wear`),
+0 = it does not wear. It falls when nothing is left; the GM can still raise its resistance by hand, change its `decay`
+or destroy it. Like the effects, a wall that wears follows live on the players' screen (its resistance and its fall);
+the other walls wait for "Montrer aux joueurs". The board shakes a wall that lost resistance and crumbles one that is gone.
+The count and the end of an effect follow live on the players' screen (`followScroll` in `js/maps.js`);
+a new effect waits for "Montrer aux joueurs", except those the players lay themselves. The players never
+see an effect in a room they have not discovered, nor one attached to a hidden pawn (`App.effects.visibleToPlayers`).
+The drawing is in `js/components/map/board.js` (glow and signs on each cell, halo on the pawn, counter on the
+effect's middle cell; appear / count-down / fade-away animations by comparing with the last drawing), the
+looks in `css/map.css` (`.map-fx--<look>`).
+
 Exports use `format: "shinobi-map"`, `version: 1`, `type: "blank"|"combat"`.
 
 ### Adding something
 
 - **A terrain**: one entry in `App.rules.TERRAINS`, a `.map-cell--<key>` colour in `css/map.css`.
+- **A look of lasting effect**: one entry in `App.rules.EFFECTS.looks` (key, kind, label, icon), then its `.map-fx--<key>` and `.map-token--fx-<key>` colours/animation in `css/map.css`.
 - **A change on the map**: a function in `js/combat.js` built on `act()` so it can be undone.
 - **A saved field**: add it to the normalizer in `js/map/files.js`, or it is dropped on reload.
 ## 7. Conventions

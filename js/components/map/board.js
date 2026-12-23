@@ -2,8 +2,10 @@
  * The grid itself: terrain, heights, walls, tokens and the highlights a panel asks for.
  * Two views of the same map: from above (roofs) or `indoors` (what is inside the buildings).
  * Display only; clicks and paint drags are reported to the view.
+ * Also draws the lasting effects (zone attacks, difficult ground) over the cells and on the
+ * pawns they are attached to, with their counters and their animations (css/map.css).
  * Plain script: attaches its API to the shared App namespace as App.mapBoard.
- * Depends on App.dom, App.grid, App.mapWidgets.
+ * Depends on App.dom, App.grid, App.effects, App.mapWidgets.
  */
 
 (function () {
@@ -12,19 +14,82 @@
 
   const { h } = App.dom;
   const G = App.grid;
+  const E = App.effects;
   const { initials, sideLabel } = App.mapWidgets;
 
-  function tokenElement(token, { draggable, classes }) {
+  /**
+   * Every idle animation of an effect lasts 3 s or a divisor of it. Starting each one by the
+   * clock (not by the drawing: the board is rebuilt at every change) keeps it going without a jump.
+   */
+  const FX_PERIOD = 3000;
+  const phase = (seed) => `--fx-phase: -${(((Date.now() + seed * 337) % FX_PERIOD) / 1000).toFixed(2)}s`;
+  const turnsText = (count) => `${count} tour${count > 1 ? "s" : ""} restant${count > 1 ? "s" : ""}`;
+  const effectTitle = (effect) => `${E.describe(effect)} : ${turnsText(effect.remaining)}`;
+
+  function tokenElement(token, { draggable, classes, playerMode, fx = [] }) {
     return h(
       "div",
       {
-        class: ["map-token", `map-token--${token.side}`, token.out && "map-token--out", token.hidden && "map-token--hidden", token.cloneOf && "map-token--clone", ...classes].filter(Boolean).join(" "),
-        title: `${token.name} (${sideLabel(token.side)})${token.cloneOf ? " · clone" : ""}${token.out ? " · hors combat" : ""}`,
+        style: [playerMode && token.color && token.side === "ally" && `background-color:${token.color}`, fx.length && phase(3)].filter(Boolean).join(";") || undefined,
+        class: ["map-token", `map-token--${token.side}`, token.out && "map-token--out", token.hidden && "map-token--hidden", token.cloneOf && "map-token--clone", fx.length && `map-token--fx map-token--fx-${fx[0].look}`, ...classes].filter(Boolean).join(" "),
+        title: `${token.name} (${sideLabel(token.side)})${token.cloneOf ? " · clone" : ""}${token.out ? " · hors combat" : ""}${fx.map((effect) => ` · ${effectTitle(effect)}`).join("")}`,
         draggable: draggable ? "true" : undefined,
         "data-token": token.id,
       },
-      h("span", {}, initials(token.name)),
+      [
+        h("span", {}, initials(token.name)),
+        // What burns, drips or crackles on the pawn: one sign per effect, three at most.
+        ...fx.slice(0, 3).map((effect, index) => h("span", { class: `map-token__fx map-token__fx--${index}`, style: phase(index + 5), "aria-hidden": "true" }, E.lookDef(effect.kind, effect.look).icon)),
+      ],
     );
+  }
+
+  /** What an effect draws on one of its cells: a glow and two signs floating over it. `dist`: cells from its middle. */
+  function fxElement(effect, { x, y, dist }, extra) {
+    const look = E.lookDef(effect.kind, effect.look);
+    return h("span", { class: ["map-fx", `map-fx--${effect.kind}`, `map-fx--${look.key}`, extra].filter(Boolean).join(" "), style: `${phase(x * 7 + y * 13)}; --fx-dist: ${dist}`, "aria-hidden": "true" }, [
+      h("span", { class: "map-fx__glow" }),
+      h("span", { class: "map-fx__p map-fx__p--1" }, look.icon),
+      h("span", { class: "map-fx__p map-fx__p--2" }, look.icon),
+    ]);
+  }
+
+  /** The counters of the effects whose middle is on this cell. */
+  function badgesElement(effects, ticked) {
+    return h(
+      "span",
+      { class: "map-fxbadges", "aria-hidden": "true" },
+      effects.map((effect) =>
+        h("span", { class: ["map-fxbadge", `map-fxbadge--${effect.kind}`, effect.remaining <= 1 && "map-fxbadge--last", ticked.has(effect.id) && "map-fxbadge--tick"].filter(Boolean).join(" "), title: effectTitle(effect) }, [
+          h("span", {}, E.lookDef(effect.kind, effect.look).icon),
+          String(effect.remaining),
+        ]),
+      ),
+    );
+  }
+
+  /**
+   * Where the effects show on the view being drawn: on each cell (with its distance from the
+   * effect's middle, which the animations use), where the counters sit, and on which pawns.
+   */
+  function layEffects(map, effects, indoors) {
+    const byCell = new Map();
+    const badges = new Map();
+    const onToken = new Map();
+    for (const effect of effects) {
+      if (effect.tokenId) onToken.set(effect.tokenId, [...(onToken.get(effect.tokenId) ?? []), effect]);
+      // Only the cells of the floor being looked at.
+      const cells = E.cellsOf(map, effect).filter((cell) => cell.inside === G.spot(map, cell.x, cell.y, indoors).inside);
+      const middle = E.anchor(cells);
+      if (!middle) continue;
+      for (const cell of cells) {
+        const key = G.cellKey(cell.x, cell.y);
+        byCell.set(key, [...(byCell.get(key) ?? []), { effect, x: cell.x, y: cell.y, dist: Math.max(Math.abs(cell.x - middle.x), Math.abs(cell.y - middle.y)) }]);
+      }
+      const at = G.cellKey(middle.x, middle.y);
+      badges.set(at, [...(badges.get(at) ?? []), effect]);
+    }
+    return { byCell, badges, onToken };
   }
 
   /** A substitution log, tagged with its owner's initials; clicks go to its cell. */
@@ -102,6 +167,17 @@
     const fallen = new Map(); // names of those out of the fight: their cell is difficult ground
     const elsewhere = new Map(); // tokens on the other floor of a building
     const decoys = new Map(); // owners of the substitution logs lying on each cell
+    // The players only see the effects they may see; the GM, all of them.
+    const effects = playerMode ? E.visibleToPlayers(map) : map.combat.effects;
+    const layers = layEffects(map, effects, indoors);
+    const viewKey = `${map.id}|${Boolean(indoors)}|${playerMode ? "players" : "gm"}`;
+    const before = lastEffects.get(viewKey);
+    // Against what this view drew last time: new (appears), counted down (pulses).
+    const fresh = new Set(before ? effects.filter((effect) => !before.has(effect.id)).map((effect) => effect.id) : []);
+    const ticked = new Set(before ? effects.filter((effect) => before.get(effect.id)?.remaining > effect.remaining).map((effect) => effect.id) : []);
+    // The same for the walls: one that lost resistance shakes, one that is gone crumbles.
+    const wallsBefore = lastWalls.get(viewKey);
+    const wallsNow = new Map();
     for (const token of map.combat.tokens) {
       if (playerMode && token.hidden) continue;
       // An enemy's log is the GM's secret.
@@ -148,10 +224,14 @@
         const difficult = bodies ? `terrain difficile (hors combat : ${bodies.join(", ")})` : "";
         const otherFloor = others ? `${inside ? "sur le toit" : "à l'intérieur"} : ${others.map((entry) => entry.name).join(", ")}` : "";
         // A wall's resistance is its creator's successes: not for the players.
-        const wallText = wall ? (playerMode ? "mur" : `mur (résistance ${wall.resistance}) : cliquer pour la modifier`) : "";
+        const wallText = wall ? (playerMode ? "mur" : `mur (résistance ${wall.resistance}${wall.decay ? `, −${wall.decay} par tour` : ""}) : cliquer pour la modifier`) : "";
+        const wallKey = `${x},${y},${inside}`;
+        if (wall) wallsNow.set(wallKey, wall.resistance);
+        const hit = wall && wallsBefore?.get(wallKey) > wall.resistance;
         const crates = !interior && G.hasCrates(map, x, y);
         const ground = interior ? `${terrain.label} : ${interior.label}` : crates ? `${terrain.label} : ${App.rules.CRATES.label}` : terrain.label;
-        const title = [`${x + 1}, ${y + 1}`, ground, difficult, otherFloor, level ? `niveau ${level}` : "", wallText];
+        const lying = layers.byCell.get(key) ?? [];
+        const title = [`${x + 1}, ${y + 1}`, ground, difficult, otherFloor, level ? `niveau ${level}` : "", wallText, ...lying.map(({ effect }) => effectTitle(effect))];
         // The variant mixes the trees and rocks, always the same for a given cell.
         const variant = (x * 7 + y * 13 + x * y) % 5;
         const classes = [
@@ -163,6 +243,8 @@
           bodies && "map-cell--bodies",
           level && `map-cell--level${level}`,
           wall && "map-cell--wall",
+          wall?.decay && "map-cell--wall-wearing",
+          hit && "map-cell--wall-hit",
           ...edgeClasses(map, x, y, indoors),
           ...(cellClass.get(key) ?? []),
         ];
@@ -174,15 +256,17 @@
               "data-x": x,
               "data-y": y,
               // Where the cell sits, so that its piece of texture follows its neighbours'.
-              style: `--x: ${x}; --y: ${y}`,
+              style: `--x: ${x}; --y: ${y}${wall?.decay ? `; ${phase(x * 5 + y * 3)}` : ""}`,
               title: title.filter(Boolean).join(" · "),
             },
             [
+              ...lying.map((spot) => fxElement(spot.effect, spot, fresh.has(spot.effect.id) ? "map-fx--new" : "")),
               level ? h("span", { class: "map-cell__level" }, String(level)) : null,
-              wall && !playerMode ? h("span", { class: "map-cell__wall" }, String(wall.resistance)) : null,
+              wall && !playerMode ? h("span", { class: "map-cell__wall" }, wall.decay ? `${wall.resistance} ↓${wall.decay}` : String(wall.resistance)) : null,
               interior?.key === "door" && !wall ? doorElement(map, x, y) : null,
               // Not dragged under the pencil: the drag draws.
-              token ? tokenElement(token, { draggable: Boolean(onDrop) && !painting && canDrag(token), classes: tokenClass.get(token.id) ?? [] }) : null,
+              token ? tokenElement(token, { draggable: Boolean(onDrop) && !painting && canDrag(token), classes: tokenClass.get(token.id) ?? [], playerMode, fx: layers.onToken.get(token.id) }) : null,
+              layers.badges.has(key) ? badgesElement(layers.badges.get(key), ticked) : null,
               // Beside the token, not in it: it stays sharp on a faded one and is not dragged.
               token && onReveal && token.side === "enemy" ? eyeElement(token) : null,
               others ? ghostElement(others, tokenClass) : null,
@@ -230,8 +314,160 @@
         if (at && id) onDrop(id, ...at);
       });
     }
+    animateMoves(board, map, indoors, tokens);
+    // What is drawn now, to tell next time what appeared, counted down or vanished.
+    const drawn = new Map(effects.map((effect) => [effect.id, { remaining: effect.remaining, kind: effect.kind, look: effect.look, cells: [] }]));
+    for (const spots of layers.byCell.values()) for (const spot of spots) drawn.get(spot.effect.id).cells.push({ x: spot.x, y: spot.y, dist: spot.dist });
+    animateEffects(board, viewKey, before, drawn);
+    animateWalls(board, viewKey, wallsBefore, wallsNow);
     return h("div", { class: "map-board-scroll", "data-scroll": "board" }, board);
   }
 
+  // The resistance of each wall at the last drawing, per map, floor and screen: a wall missing now crumbled.
+  const lastWalls = new Map();
+
+  /** A wall that is gone (worn away, destroyed, undone) crumbles where it stood; same care as `animateEffects`. */
+  function animateWalls(board, viewKey, before, now) {
+    if (!before) lastWalls.set(viewKey, now);
+    requestAnimationFrame(() => {
+      if (!board.isConnected) return;
+      lastWalls.set(viewKey, now);
+      for (const key of before?.keys() ?? []) {
+        if (now.has(key)) continue;
+        const [x, y] = key.split(",");
+        const place = board.querySelector(`.map-cell[data-x="${x}"][data-y="${y}"]`);
+        if (!place) continue;
+        const dust = h("span", { class: "map-wall-gone", "aria-hidden": "true" }, "💨");
+        place.append(dust);
+        setTimeout(() => dust.remove(), GONE_MS);
+      }
+    });
+  }
+
+  // What each view drew of the effects at the last drawing, per map, floor and screen.
+  const lastEffects = new Map();
+  const GONE_MS = 1100;
+
+  /**
+   * An effect that is no longer there (over, dissipated, undone) fades away where it lay.
+   * The board is rebuilt at every change, so this runs once it is in the page; the memory only
+   * moves on then, as the screen may be redrawn twice in a row.
+   */
+  function animateEffects(board, viewKey, before, drawn) {
+    // The first drawing of a view only learns what is there: nothing appears or vanishes.
+    if (!before) lastEffects.set(viewKey, drawn);
+    requestAnimationFrame(() => {
+      if (!board.isConnected) return;
+      lastEffects.set(viewKey, drawn);
+      for (const [id, old] of before ?? []) {
+        if (drawn.has(id)) continue;
+        for (const cell of old.cells) {
+          const place = board.querySelector(`.map-cell[data-x="${cell.x}"][data-y="${cell.y}"]`);
+          if (!place) continue;
+          const ghost = fxElement(old, cell, "map-fx--gone");
+          place.append(ghost);
+          setTimeout(() => ghost.remove(), GONE_MS + cell.dist * 80);
+        }
+      }
+    });
+  }
+
+  // Where each token stood at the last drawing, per map and view: a difference is a move.
+  const lastSpots = new Map();
+  const STEP = 90; // ms per cell walked
+
+  /**
+   * A token that changed cell since the last drawing walks there one cell at a time,
+   * leaving a footprint on each cell it crosses; they fade a little later. The board is
+   * rebuilt at every change, so this runs once it is in the page.
+   */
+  function animateMoves(board, map, indoors, tokens) {
+    const viewKey = `${map.id}|${Boolean(indoors)}`;
+    const before = lastSpots.get(viewKey);
+    const now = new Map();
+    const moves = [];
+    for (const token of tokens.values()) {
+      now.set(token.id, { x: token.x, y: token.y, decoy: token.decoy ? { x: token.decoy.x, y: token.decoy.y } : null });
+      const from = before?.get(token.id);
+      if (!from || (from.x === token.x && from.y === token.y)) continue;
+      // A substitution is a teleport: the token takes the place of its log, with no walk and no trail.
+      if (from.decoy && !token.decoy && from.decoy.x === token.x && from.decoy.y === token.y) continue;
+      moves.push({ token, from, to: { x: token.x, y: token.y } });
+    }
+    // The memory moves on only once a board really reached the page: the screen may be
+    // redrawn twice in a row, and the first board is thrown away before it shows anything.
+    const settle = () => lastSpots.set(viewKey, now);
+    if (!before) settle();
+    if (!moves.length) {
+      requestAnimationFrame(() => board.isConnected && settle());
+      return;
+    }
+
+    requestAnimationFrame(() => {
+      if (!board.isConnected) return;
+      settle();
+      const cellAt = ({ x, y }) => board.querySelector(`.map-cell[data-x="${x}"][data-y="${y}"]`);
+      const centre = (cell) => ({ x: cell.offsetLeft + cell.offsetWidth / 2, y: cell.offsetTop + cell.offsetHeight / 2 });
+      const NS = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("class", "map-trail");
+      svg.setAttribute("width", board.scrollWidth);
+      svg.setAttribute("height", board.scrollHeight);
+      let drawn = false;
+      for (const { token, from, to } of moves) {
+        const start = cellAt(from);
+        const end = cellAt(to);
+        const element = board.querySelector(`[data-token="${token.id}"]`);
+        if (!start || !end || !element) continue;
+        drawn = true;
+        const b = centre(end);
+        // Cell by cell, diagonals included.
+        const count = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y));
+        const path = [];
+        for (let i = 0; i <= count; i += 1) {
+          const cell = cellAt({ x: Math.round(from.x + ((to.x - from.x) * i) / count), y: Math.round(from.y + ((to.y - from.y) * i) / count) });
+          path.push(centre(cell ?? end));
+        }
+        const step = count > 12 ? Math.max(35, (STEP * 12) / count) : STEP;
+        const total = step * count;
+        const hop = Math.min(end.offsetWidth * 0.12, 8);
+        const frames = [];
+        path.forEach((spot, i) => {
+          const at = `translate(${spot.x - b.x}px, ${spot.y - b.y}px)`;
+          frames.push({ transform: at, offset: i / count, easing: "ease-out" });
+          // A little hop between two cells.
+          if (i < count) frames.push({ transform: `translate(${(spot.x + path[i + 1].x) / 2 - b.x}px, ${(spot.y + path[i + 1].y) / 2 - b.y - hop}px)`, offset: (i + 0.5) / count, easing: "ease-in" });
+        });
+        element.animate(frames, { duration: total });
+        // Four footprints per cell crossed, pointing where the token goes; left and right foot take turns.
+        const PER_CELL = 4;
+        const unit = Math.max(1.6, end.offsetWidth * 0.026);
+        for (let n = 0; n < count * PER_CELL; n += 1) {
+          const i = Math.floor(n / PER_CELL);
+          const spot = path[i];
+          const next = path[i + 1];
+          const along = (n % PER_CELL) / PER_CELL;
+          const angle = (Math.atan2(next.y - spot.y, next.x - spot.x) * 180) / Math.PI + 90;
+          const side = (n % 2 ? 1 : -1) * unit * 1.3;
+          const print = document.createElementNS(NS, "g");
+          print.setAttribute("class", `map-trail__dot map-trail__dot--${token.side}`);
+          print.setAttribute("transform", `translate(${spot.x + (next.x - spot.x) * along} ${spot.y + (next.y - spot.y) * along}) rotate(${angle}) translate(${side} 0) scale(${unit})`);
+          const shape = (tag, values) => {
+            const part = document.createElementNS(NS, tag);
+            for (const [name, value] of Object.entries(values)) part.setAttribute(name, value);
+            print.append(part);
+          };
+          shape("ellipse", { cx: 0, cy: 1.7, rx: 1, ry: 1.2 }); // heel
+          shape("ellipse", { cx: 0, cy: -0.3, rx: 1.4, ry: 1.7 }); // ball of the foot
+          for (const [x, y, r] of [[-1.2, -2.6, 0.45], [-0.45, -3, 0.45], [0.4, -3, 0.42], [1.1, -2.5, 0.4]]) shape("circle", { cx: x, cy: y, r });
+          svg.append(print);
+          print.animate([{ opacity: 0 }, { opacity: 0.9, offset: 0.08 }, { opacity: 0.9, offset: 0.4 }, { opacity: 0 }], { duration: 600, delay: (n / PER_CELL) * step, fill: "both" });
+        }
+      }
+      if (!drawn) return;
+      board.append(svg);
+      setTimeout(() => svg.remove(), 3000);
+    });
+  }
   App.mapBoard = { renderBoard };
 })();

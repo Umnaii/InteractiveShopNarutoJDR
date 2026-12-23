@@ -3,7 +3,7 @@
  * computed here; the dice are thrown at the table. Every change can be undone.
  * A place on the map is a cell and a floor: `inside` a building, or not (ground or roof).
  * Plain script: attaches its API to the shared App namespace as App.combat.
- * Depends on App.maps, App.mapFiles, App.history, App.grid, App.templates.
+ * Depends on App.maps, App.mapFiles, App.history, App.grid, App.templates, App.effects.
  */
 
 (function () {
@@ -14,6 +14,7 @@
   const H = App.history;
   const G = App.grid;
   const T = App.templates;
+  const E = App.effects;
 
   const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -161,11 +162,31 @@
           });
     },
 
-    createWalls: (covered, resistance) => (map) => {
+    /** The next round with one of the players' pawns: never stops on an enemy (the GM is told). */
+    advanceRound: () => (map) => {
+      const combat = map.combat;
+      const left = combat.tokens
+        .filter((token) => !token.out && token.side === "ally")
+        .flatMap((token) => token.piles)
+        .filter((pile) => combat.round === null || pile < combat.round);
+      if (!left.length) return null;
+      const next = Math.max(...left);
+      return (target) => (target.combat.round = next);
+    },
+
+    /** A player's own color for their pawn ("" goes back to the default blue). */
+    recolor: (id, color) => (map) => {
+      const token = map.combat.tokens.find((entry) => entry.id === id && entry.side === "ally");
+      if (!token || (color && !/^#[0-9a-f]{6}$/i.test(color))) return null;
+      return (target) => target.combat.tokens.filter((entry) => entry.id === id).forEach((entry) => (entry.color = color));
+    },
+
+    /** `decay`: what each wall cell loses by itself at every new turn (0: it stays as it is). */
+    createWalls: (covered, resistance, decay = 0) => (map) => {
       const cells = T.wallCells(map, covered).free;
       if (!cells.length) return null;
       return (target) => {
-        for (const { x, y, inside = false } of cells) if (!G.wallAt(target, x, y, inside)) target.combat.walls.push({ x, y, inside, resistance });
+        for (const { x, y, inside = false } of cells) if (!G.wallAt(target, x, y, inside)) target.combat.walls.push({ x, y, inside, resistance, decay });
       };
     },
 
@@ -180,6 +201,62 @@
           rows[y] = rows[y].slice(0, x) + char + rows[y].slice(x + 1);
         }
       };
+    },
+
+    /**
+     * Leave a lasting effect on the map, for a number of turns: on `cells`, or attached to
+     * the pawn `tokenId` (reaching `radius` cells around it). Difficult ground only lies where
+     * one can stand. The effect is built once, so that the players' map and the GM's get the same.
+     */
+    createEffect: ({ kind, look, remaining, cells = [], tokenId = "", radius = 0 }) => (map) => {
+      if (map.combat.effects.length >= App.rules.EFFECTS.maxPerMap) return null;
+      const lying = tokenId ? [] : cells.filter((cell) => G.inBounds(map, cell.x, cell.y) && (kind !== "difficult" || standable(map, cell.x, cell.y, Boolean(cell.inside))));
+      const effect = F.newEffect(map, { kind, look, remaining, cells: lying, tokenId, radius });
+      if (!effect) return null;
+      return (target) => target.combat.effects.push({ ...effect, cells: effect.cells.map((cell) => ({ ...cell })) });
+    },
+
+    /** Change the count of an effect (an attack or a slip put right); 1 at least: to end it, dissipate it. */
+    setEffectTurns: (id, remaining) => (map) => {
+      const { min, max } = App.rules.EFFECTS.duration;
+      const effect = map.combat.effects.find((entry) => entry.id === id);
+      if (!effect || !Number.isInteger(remaining) || remaining < min || remaining > max || remaining === effect.remaining) return null;
+      return (target) => target.combat.effects.filter((entry) => entry.id === id).forEach((entry) => (entry.remaining = remaining));
+    },
+
+    /**
+     * Attach an effect to any pawn (it then follows it, reaching `radius` cells around it), move
+     * it to another pawn, or let it go (`tokenId` "": it stays where it is, on the cells it covers).
+     * Without a `radius`, an effect coming off the ground takes the one that fits its size.
+     */
+    linkEffect: (id, tokenId, radius) => (map) => {
+      const effect = map.combat.effects.find((entry) => entry.id === id);
+      if (!effect) return null;
+      if (!tokenId) {
+        const cells = E.cellsOf(map, effect).map((cell) => ({ ...cell }));
+        if (!effect.tokenId || !cells.length) return null;
+        return (target) => target.combat.effects.filter((entry) => entry.id === id).forEach((entry) => Object.assign(entry, { tokenId: "", radius: 0, cells: cells.map((cell) => ({ ...cell })) }));
+      }
+      if (!map.combat.tokens.some((token) => token.id === tokenId)) return null;
+      const widest = App.rules.EFFECTS.reach.at(-1).radius;
+      const fit = Math.min(widest, Math.ceil((Math.sqrt(effect.cells.length) - 1) / 2));
+      const reach = Number.isInteger(radius) ? Math.min(widest, Math.max(0, radius)) : effect.tokenId ? effect.radius : fit;
+      if (effect.tokenId === tokenId && effect.radius === reach) return null;
+      return (target) => target.combat.effects.filter((entry) => entry.id === id).forEach((entry) => Object.assign(entry, { tokenId, radius: reach, cells: [] }));
+    },
+
+    /** Change how much a wall cell loses by itself at each new turn (0: nothing). */
+    setWallDecay: (covered, decay) => (map) => {
+      const places = new Set(covered.map(T.placeKey));
+      const hit = map.combat.walls.filter((wall) => places.has(T.placeKey(wall)) && wall.decay !== decay);
+      if (!hit.length || !Number.isInteger(decay) || decay < 0 || decay > App.rules.WALL.maxDecay) return null;
+      return (target) => target.combat.walls.filter((wall) => places.has(T.placeKey(wall))).forEach((wall) => (wall.decay = decay));
+    },
+
+    /** End an effect before its count runs out. */
+    dissipateEffect: (id) => (map) => {
+      if (!map.combat.effects.some((effect) => effect.id === id)) return null;
+      return (target) => (target.combat.effects = target.combat.effects.filter((effect) => effect.id !== id));
     },
   };
 
@@ -213,9 +290,14 @@
   const togglePile = (id, round) => run("Rounds d'un pion", plans.togglePile(id, round));
   const cloneToken = (id) => run("Créer un clone", plans.clone(id));
   const dispel = (id) => run("Dissiper un clone", plans.dispel(id));
-  const createWalls = (covered, resistance) => run("Créer un mur", plans.createWalls(covered, resistance));
+  const createWalls = (covered, resistance, decay) => run("Créer un mur", plans.createWalls(covered, resistance, decay));
+  const setWallDecay = (covered, decay) => run("Usure d'un mur", plans.setWallDecay(covered, decay));
+  const linkEffect = (id, tokenId, radius) => run("Lier un effet", plans.linkEffect(id, tokenId, radius));
   const setDecoy = (id, spot) => run(spot ? "Poser une substitution" : "Retirer une substitution", plans.setDecoy(id, spot));
   const substitute = (id) => run("Substitution", plans.substitute(id));
+  const createEffect = (spec) => run("Poser un effet durable", plans.createEffect(spec));
+  const setEffectTurns = (id, remaining) => run("Durée d'un effet", plans.setEffectTurns(id, remaining));
+  const dissipateEffect = (id) => run("Dissiper un effet", plans.dissipateEffect(id));
   const players = Object.fromEntries(Object.entries(plans).map(([name, plan]) => [name, (...args) => byPlayers(plan(...args))]));
 
   /** Players arriving indoors also discover where they land, at once. */
@@ -271,19 +353,49 @@
   const advanceRound = () =>
     act("Round suivant", (map) => {
       const combat = map.combat;
-      const left = combat.tokens
-        .filter((token) => !token.out)
-        .flatMap((token) => token.piles)
-        .filter((pile) => combat.round === null || pile < combat.round);
-      if (!left.length) return false;
-      combat.round = Math.max(...left);
+      const below = (side) =>
+        combat.tokens
+          .filter((token) => !token.out && token.side === side)
+          .flatMap((token) => token.piles)
+          .filter((pile) => combat.round === null || pile < combat.round);
+      const allies = below("ally");
+      // Like the players' button: the next round of a player's pawn, enemy rounds jumped over
+      // (they stay red). Only enemies left below: go down to the last of them.
+      const foes = below("enemy");
+      if (!allies.length && !foes.length) return false;
+      // Moving on means the enemy rounds up to here were announced aloud: they count as played.
+      combat.foesDone = [...new Set([...(combat.foesDone ?? []), ...pendingFoeRounds(combat)])];
+      combat.round = allies.length ? Math.max(...allies) : Math.min(...foes);
     });
 
-  /** The rounds stay on the scroll: only the count starts again from the highest. */
+  /** Enemy rounds reached (or jumped over) and not played yet, highest first. */
+  const pendingFoeRounds = (combat) => {
+    if (combat.round === null) return [];
+    const done = combat.foesDone ?? [];
+    const rounds = combat.tokens.filter((token) => token.side === "enemy" && !token.out).flatMap((token) => token.piles);
+    return [...new Set(rounds)].filter((pile) => pile >= combat.round && !done.includes(pile)).sort((a, b) => b - a);
+  };
+
+  /** The GM has played the enemies of this round. */
+  const foesPlayed = (round) =>
+    act("Tour des ennemis joué", (map) => {
+      const done = map.combat.foesDone ?? [];
+      if (done.includes(round)) return false;
+      map.combat.foesDone = [...done, round];
+    });
+
+  /**
+   * The rounds stay on the scroll: only the count starts again from the highest. The lasting
+   * effects lose one turn each, and those at their last turn are over; the walls that wear
+   * lose their share of resistance, and fall when none is left.
+   */
   const newTurn = () =>
     act("Nouveau tour", (map) => {
       map.combat.turn += 1;
       map.combat.round = null;
+      map.combat.foesDone = [];
+      map.combat.effects = E.tick(map.combat.effects).kept;
+      map.combat.walls = T.wear(map.combat.walls).kept;
     });
 
   /** Back to turn 1 with an empty scroll; nothing to do (false) when already there. */
@@ -293,11 +405,9 @@
       if (combat.turn === 1 && combat.round === null && !combat.tokens.some((token) => token.piles.length)) return false;
       combat.turn = 1;
       combat.round = null;
+      combat.foesDone = [];
       for (const token of combat.tokens) token.piles = [];
     });
-
-  /** What the players may see: an enemy round shows once "Round suivant" has reached it. */
-  const visiblePiles = (combat, token) => (token.side === "ally" ? token.piles : token.piles.filter((pile) => combat.round !== null && pile >= combat.round));
 
   /** @returns {string|null} Label of what was undone. */
   function undo() {
@@ -308,5 +418,5 @@
     return entry.label;
   }
 
-  App.combat = { place, move, update, removeToken, updateMany, removeMany, createWalls, removeWalls, changeResistance, togglePile, cloneToken, dispel, setDecoy, substitute, advanceRound, newTurn, resetPiles, visiblePiles, undo, players, toggleRoom };
+  App.combat = { place, move, update, removeToken, updateMany, removeMany, createWalls, removeWalls, changeResistance, togglePile, cloneToken, dispel, setDecoy, substitute, createEffect, setEffectTurns, dissipateEffect, linkEffect, setWallDecay, advanceRound, newTurn, resetPiles, pendingFoeRounds, foesPlayed, undo, players, toggleRoom };
 })();

@@ -70,21 +70,54 @@
       // The id of the character this pawn is a clone of ("" = not a clone).
       cloneOf: text(raw.cloneOf, "", 80),
       decoy: normalizeDecoy(raw.decoy, width, height),
+      // A player's own color for their pawn ("" = default).
+      color: typeof raw.color === "string" && /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : "",
       out: raw.out === true || (typeof raw.vitality === "number" && raw.vitality <= 0),
       piles: [...new Set(piles)].sort((a, b) => b - a),
     };
   }
 
-  const emptyCombat = () => ({ walls: [], tokens: [], turn: 1, round: null });
+  const EFFECT_KINDS = R.EFFECTS.kinds.map((kind) => kind.key);
+
+  /**
+   * A lasting effect: on cells (`cells`) or attached to a pawn (`tokenId`, reaching `radius`
+   * cells around it). Null when it has nothing to stand on, e.g. its pawn is gone.
+   */
+  function normalizeEffect(raw, width, height, tokenIds) {
+    if (!isObject(raw)) return null;
+    const { duration, reach, looks } = R.EFFECTS;
+    const kind = oneOf(raw.kind, EFFECT_KINDS, EFFECT_KINDS[0]);
+    const look = looks.find((entry) => entry.kind === kind && entry.key === raw.look) ?? looks.find((entry) => entry.kind === kind);
+    const base = { id: text(raw.id, "", 80) || newId("effect"), kind, look: look.key, remaining: int(raw.remaining, duration.min, duration.max, duration.default) };
+    const tokenId = text(raw.tokenId, "", 80);
+    if (tokenId) return tokenIds.has(tokenId) ? { ...base, tokenId, radius: int(raw.radius, 0, reach.at(-1).radius, 0), cells: [] } : null;
+    const cells = list(raw.cells)
+      .filter((cell) => isObject(cell) && Number.isInteger(cell.x) && Number.isInteger(cell.y) && cell.x >= 0 && cell.y >= 0 && cell.x < width && cell.y < height)
+      .map((cell) => ({ x: cell.x, y: cell.y, inside: cell.inside === true }));
+    return cells.length ? { ...base, tokenId: "", radius: 0, cells } : null;
+  }
+
+  const emptyCombat = () => ({ walls: [], tokens: [], effects: [], turn: 1, round: null, foesDone: [] });
 
   function normalizeCombat(raw, width, height) {
     if (!isObject(raw)) return emptyCombat();
     const inside = (cell) => isObject(cell) && Number.isInteger(cell.x) && Number.isInteger(cell.y) && cell.x >= 0 && cell.y >= 0 && cell.x < width && cell.y < height;
+    const tokens = list(raw.tokens).map((token) => normalizeToken(token, width, height)).filter(Boolean);
+    const tokenIds = new Set(tokens.map((token) => token.id));
     return {
-      walls: list(raw.walls).filter(inside).map((wall) => ({ x: wall.x, y: wall.y, inside: wall.inside === true, resistance: int(wall.resistance, 0, 999, R.WALL.defaultResistance) })),
-      tokens: list(raw.tokens).map((token) => normalizeToken(token, width, height)).filter(Boolean),
+      walls: list(raw.walls)
+        .filter(inside)
+        .map((wall) => ({ x: wall.x, y: wall.y, inside: wall.inside === true, resistance: int(wall.resistance, 0, 999, R.WALL.defaultResistance), decay: int(wall.decay, 0, R.WALL.maxDecay, 0) })),
+      tokens,
+      // An effect attached to a pawn that is gone goes with it.
+      effects: list(raw.effects)
+        .slice(0, R.EFFECTS.maxPerMap)
+        .map((effect) => normalizeEffect(effect, width, height, tokenIds))
+        .filter(Boolean),
       turn: int(raw.turn, 1, 9999, 1),
       round: int(raw.round ?? raw.phase, 1, 999, null),
+      // Enemy rounds the GM has played this turn (the players' "next" may jump over them).
+      foesDone: [...new Set(list(raw.foesDone).map((round) => int(round, 1, 999, 0)).filter(Boolean))],
     };
   }
 
@@ -98,7 +131,9 @@
     const combat = normalizeCombat(source.combat, width, height);
     // "Inside" only means something on a building.
     const decoys = combat.tokens.map((token) => token.decoy).filter(Boolean);
-    for (const thing of [...combat.walls, ...combat.tokens, ...decoys]) thing.inside = thing.inside && terrain[thing.y][thing.x] === BUILDING_CHAR;
+    for (const thing of [...combat.walls, ...combat.tokens, ...decoys, ...combat.effects.flatMap((effect) => effect.cells)]) thing.inside = thing.inside && terrain[thing.y][thing.x] === BUILDING_CHAR;
+    // Two cells of an effect that became the same place count once.
+    for (const effect of combat.effects) effect.cells = effect.cells.filter((cell, index, all) => all.findIndex((other) => other.x === cell.x && other.y === cell.y && other.inside === cell.inside) === index);
     return {
       id: text(source.id, "", 80) || newId("map"),
       name: text(source.name, "Carte sans nom"),
@@ -184,5 +219,10 @@
     return { ok: true, map, type: data.type };
   }
 
-  App.mapFiles = { newId, normalizeMap, exportMap, fileName, parseMap };
+  /** A new effect as `normalizeEffect` reads it (fresh id), or null when it has nothing to stand on. */
+  function newEffect(map, spec) {
+    return normalizeEffect({ ...spec, id: "" }, map.width, map.height, new Set(map.combat.tokens.map((token) => token.id)));
+  }
+
+  App.mapFiles = { newId, normalizeMap, exportMap, fileName, parseMap, newEffect };
 })();
